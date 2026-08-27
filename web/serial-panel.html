@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R8W panel — USB</title>
+<!--
+  Desktop configuration page for the R8W status monitor, over USB serial
+  (Web Serial API). Host it anywhere or open it straight from disk — it is
+  one self-contained file and talks only to the unit on your USB port.
+
+  Protocol (see arduino/r8w_status_monitor/serial_panel.h): newline-framed
+  lines prefixed "r8w:"; everything else on the wire is the unit's ordinary
+  log and shows up under "Device log".
+
+  The preview render code (grid/tile/boost/previews) mirrors the embedded
+  WiFi page in arduino/r8w_status_monitor/web_panel_page.h — keep the two
+  in step when changing either. Screen tiles draw from the firmware's
+  panel-state JSON; the two blip tiles mirror render()'s constants by hand.
+-->
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:#0b0e13;color:#dce3ee;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:20px 16px 40px;max-width:780px;margin:0 auto}
+h1{font-size:24px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.badge{font-size:12px;font-weight:700;letter-spacing:.06em;padding:2px 8px;border-radius:6px;background:#25314a;color:#9db4d8}
+#link{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;padding:3px 10px;border-radius:999px;background:#1a2130;color:#8fa3c0}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:#8fa3c0;margin:28px 0 10px}
+.note{color:#7d8ca3;font-size:12px;margin:-4px 0 12px}
+.card{background:#131824;border:1px solid #1f2637;border-radius:12px;padding:16px 18px;margin-top:18px}
+.card h3{font-size:19px;margin-bottom:8px}
+.card p,.card li{color:#aab8cf;font-size:15px}
+.card ol{margin:8px 0 0 20px}
+.card li{margin:4px 0}
+.card code{background:#0b0e13;border:1px solid #232b3d;border-radius:4px;padding:1px 5px;font-size:12px}
+#gate{display:none;border-color:#5a4020;background:#1c1610}
+#gate h3{color:#e8b45a}
+.btn{background:#2456b8;border:0;border-radius:8px;color:#fff;font:inherit;font-weight:600;padding:10px 22px;cursor:pointer;margin-top:12px}
+.btn:hover{background:#2c63d1}
+.linkish{background:none;border:0;color:#7fa4e0;font:inherit;font-size:12px;cursor:pointer;padding:0;text-decoration:underline}
+#connErr{color:#e08585;font-size:15px;margin-top:10px;display:none}
+details{margin-top:12px}
+summary{cursor:pointer;color:#8fa3c0;font-size:15px}
+details ul{margin:8px 0 0 20px}
+details li{color:#aab8cf;font-size:12px;margin:4px 0}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:480px){.modes{grid-template-columns:1fr}}
+.mode{background:#131824;border:2px solid #232b3d;border-radius:12px;padding:14px 16px;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.mode strong{display:block;font-size:19px;margin-bottom:4px}
+.mode span{color:#93a4bd;font-size:12px}
+.mode.sel{border-color:#4f8cff;background:#141d33}
+.mode.sel strong::after{content:" \2713";color:#4f8cff}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.tile{background:#131824;border:1px solid #1f2637;border-radius:10px;padding:10px}
+.grid{display:grid;grid-template-columns:repeat(10,11px);gap:2px;justify-content:center;padding:7px;background:#04060a;border-radius:6px}
+.px{width:11px;height:11px;border-radius:3px;background:#141926}
+.cap{margin-top:8px;font-size:15px}
+.sub{color:#7d8ca3;font-size:12px;margin-top:2px}
+#logPre{background:#04060a;border-radius:6px;padding:10px;font:12px/1.5 ui-monospace,Consolas,monospace;color:#7f9269;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#182338;border:1px solid #2c3a57;border-radius:8px;padding:8px 16px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s}
+#toast.show{opacity:1}
+#toast.bad{border-color:#8a3040;background:#2c1620}
+footer{margin-top:34px;color:#63718a;font-size:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>R8W panel <span class="badge">USB</span> <span id="link">not connected</span></h1>
+
+<div id="gate" class="card">
+  <h3 id="gateTitle"></h3>
+  <p id="gateWhy"></p>
+  <p style="margin-top:10px"><strong style="color:#dce3ee">How to program the unit:</strong> configuration is USB-only, so you need a desktop or laptop.</p>
+  <ol>
+    <li>On any desktop or laptop (Windows, macOS, Linux, ChromeOS), open this page in <strong>Chrome</strong>, <strong>Edge</strong>, or <strong>Opera</strong>. The page also works saved to disk and opened locally.</li>
+    <li>Plug the unit into that computer with a data-capable USB-C cable.</li>
+    <li>Click <strong>Connect unit</strong>, pick the port, and choose a display mode; changes save instantly.</li>
+  </ol>
+</div>
+
+<div id="connect" class="card" style="display:none">
+  <h3>Program the unit over USB</h3>
+  <ol>
+    <li>Plug the XIAO into this computer with a <strong>data-capable</strong> USB-C cable.</li>
+    <li>Click <strong>Connect unit</strong> and pick the port. It is named <code>USB JTAG/serial debug unit</code> on Windows, <code>usbmodem…</code> on macOS, <code>/dev/ttyACM0</code> on Linux.</li>
+    <li>Pick a display mode below once connected; changes save to the unit instantly.</li>
+  </ol>
+  <button class="btn" id="btnConnect" onclick="connectUnit(false)">Connect unit</button>
+  <span id="portHint" style="display:none;color:#7d8ca3;font-size:12px;margin-left:10px">using your previously approved port &middot; <button class="linkish" onclick="connectUnit(true)">choose a different one</button></span>
+  <div id="connErr"></div>
+  <details>
+    <summary>Trouble connecting?</summary>
+    <ul>
+      <li>No port in the list: the cable is probably power-only; use one that carries data.</li>
+      <li>Port fails to open or is busy: close whatever else is holding it, such as the Arduino IDE Serial Monitor, <code>pio device monitor</code>, or a web-flasher tab.</li>
+      <li>Linux: add yourself to the serial group (<code>sudo usermod -a -G dialout $USER</code>, then log out and back in); on Ubuntu the <code>brltty</code> package is known to grab the port.</li>
+      <li>The unit may be busy talking to the detector for ~10 s at a time; connecting retries automatically, give it a moment.</li>
+    </ul>
+  </details>
+</div>
+
+<div id="main" style="display:none">
+  <h2>Display mode</h2>
+  <div class="modes">
+    <button id="mNormal" class="mode" onclick="setMode('normal')"><strong>Normal</strong><span>A face for every link state while idle; full alert screens.</span></button>
+    <button id="mSilent" class="mode" onclick="setMode('silent')"><strong>Silent</strong><span>Minimal light. Connected with nothing detected: every pixel off. Alerts still display in full.</span></button>
+  </div>
+  <h2>Idle &amp; link state</h2>
+  <div class="note" id="idleNote"></div>
+  <div class="tiles" id="idleTiles"></div>
+  <h2>Alerts (identical in both modes)</h2>
+  <div class="note">A detection always owns the whole panel. Strength cells shown at an example level.</div>
+  <div class="tiles" id="alertTiles"></div>
+  <h2>New-signal blips (identical in both modes)</h2>
+  <div class="note">One 80&nbsp;ms flash per new signal, full brightness, never repeated.</div>
+  <div class="tiles" id="blipTiles"></div>
+  <details>
+    <summary>Device log (live serial output)</summary>
+    <pre id="logPre"></pre>
+  </details>
+  <footer>
+    Previews are drawn from the connected build&rsquo;s compiled screen art, brightened for screen visibility; the real panel is much dimmer. Changes apply instantly and persist across reboots.<br>
+    This page talks to the unit only over your USB cable; nothing leaves this computer. It works offline, so feel free to save it locally.<br>
+    <button class="linkish" onclick="disconnectUnit()">Disconnect</button>
+  </footer>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const PREFIX='r8w:';
+let port=null,reader=null,writer=null,lineBuf='',connecting=false;
+let data=null,sel=null,toastTimer=null,inflight=0;
+const pending={};
+const $=id=>document.getElementById(id);
+
+// ------------------------------------------------------- compatibility gate
+function detectEnv(){
+  const ua=navigator.userAgent||'';
+  const isIOS=/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>2);
+  const isAndroid=/Android/.test(ua);
+  const isFirefox=/Firefox\//.test(ua);
+  const isSafari=/Safari\//.test(ua)&&!/Chrom|CriOS|FxiOS|Edg\//.test(ua);
+  const isBrave=!!navigator.brave;
+  return {isIOS,isAndroid,isFirefox,isSafari,isBrave,mobile:isIOS||isAndroid};
+}
+// Returns null when this browser can drive the unit, else {title,why}.
+// Chromium only exposes navigator.serial in secure contexts, so on a
+// plain-http page a perfectly supported browser has no serial object: the
+// context check must run inside the missing-serial branch (after the
+// browsers that can never work, before blaming the browser), or desktop
+// Chrome over http would be told it is unsupported.
+function gateCheck(){
+  const env=detectEnv();
+  if(!('serial' in navigator)){
+    if(env.mobile)return{title:'Phones and tablets can’t configure over USB',
+      why:'No mobile browser supports the Web Serial API, including iOS Safari, Android Chrome, and Samsung Internet. USB configuration needs Chrome, Edge, or Opera on a desktop or laptop.'};
+    if(env.isFirefox)return{title:'Firefox doesn’t support Web Serial',
+      why:'Firefox has no Web Serial API, so this page can’t reach the USB port. Use Chrome, Edge, or Opera on this computer.'};
+    if(env.isSafari)return{title:'Safari doesn’t support Web Serial',
+      why:'Safari has no Web Serial API, so this page can’t reach the USB port. Use Chrome, Edge, or Opera on this computer.'};
+    if(window.isSecureContext===false){
+      // Also ahead of the Brave branch: over plain http the insecure
+      // context is the actionable cause, and Brave's Web Serial setting
+      // could not help.
+      return{title:'This page isn’t running in a secure context',
+        why:'Web Serial only works from https://, http://localhost, or a file opened straight from disk. Reopen this page one of those ways.'};
+    }
+    if(env.isBrave)return{title:'Brave ships with Web Serial switched off',
+      why:'Brave disables the Web Serial API by default. Enable it in Brave’s settings (Privacy and security), or use Chrome, Edge, or Opera on this computer.'};
+    return{title:'This browser doesn’t support Web Serial',
+      why:'This page needs the Web Serial API, which is available in Chrome, Edge, and Opera on desktop.'};
+  }
+  return null;
+}
+function showGate(g){
+  $('gateTitle').textContent=g.title;
+  $('gateWhy').textContent=g.why;
+  $('gate').style.display='block';
+  $('connect').style.display='none';
+  setLink('unsupported browser');
+}
+
+// ------------------------------------------------------------ UI plumbing
+function toast(msg,bad){const t=$('toast');t.textContent=msg;t.className=bad?'show bad':'show';clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.className='';},2400);}
+function setLink(s){$('link').textContent=s;}
+function setUi(state){
+  $('connect').style.display=state==='connect'?'block':'none';
+  $('main').style.display=state==='main'?'':'none';
+}
+function connError(msg){const e=$('connErr');if(msg){e.textContent=msg;e.style.display='block';}else{e.style.display='none';}}
+const logLines=[];
+function pushLog(line){
+  logLines.push(line);
+  if(logLines.length>200)logLines.shift();
+  const p=$('logPre');p.textContent=logLines.join('\n');p.scrollTop=p.scrollHeight;
+}
+
+// -------------------------------------------------------- serial transport
+function handleLine(line){
+  if(line.startsWith(PREFIX)){
+    const eq=line.indexOf('=');
+    if(eq>PREFIX.length){
+      const key=line.slice(PREFIX.length,eq);
+      const p=pending[key];
+      if(p){
+        clearTimeout(p.timer);delete pending[key];
+        let v=null;try{v=JSON.parse(line.slice(eq+1));}catch(e){}
+        p.resolve(v);return;
+      }
+    }
+  }
+  pushLog(line);
+}
+function waitFor(key,ms){
+  return new Promise(resolve=>{
+    if(pending[key]){clearTimeout(pending[key].timer);pending[key].resolve(null);}
+    const timer=setTimeout(()=>{delete pending[key];resolve(null);},ms);
+    pending[key]={resolve,timer};
+  });
+}
+async function sendLine(s){
+  if(!writer)return;
+  try{await writer.write(new TextEncoder().encode(s+'\n'));}catch(e){}
+}
+// One command, one keyed response; retries cover the ~10 s stretches where
+// a BLE connection attempt keeps the unit from answering. The waiter is
+// registered before the command goes out: a reply can beat the code that
+// follows an awaited write, and an unclaimed reply would be misfiled as log
+// noise.
+async function request(cmd,key,ms,tries){
+  for(let n=0;n<tries;n++){
+    if(!port)return null;
+    const reply=waitFor(key,ms);
+    await sendLine(PREFIX+cmd);
+    const v=await reply;
+    if(v)return v;
+    if(n===0&&tries>1)setLink('unit busy…');
+  }
+  return null;
+}
+async function readLoop(){
+  const dec=new TextDecoder();
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      lineBuf+=dec.decode(value,{stream:true});
+      let i;
+      while((i=lineBuf.indexOf('\n'))>=0){
+        const line=lineBuf.slice(0,i).replace(/\r$/,'');
+        lineBuf=lineBuf.slice(i+1);
+        if(line)handleLine(line);
+      }
+      if(lineBuf.length>6000)lineBuf=lineBuf.slice(-2000);
+    }
+  }catch(e){}
+  try{reader.releaseLock();}catch(e){}
+  onDisconnected();
+}
+async function teardown(){
+  const p=port;port=null;
+  try{if(reader)await reader.cancel();}catch(e){}
+  try{if(writer)writer.releaseLock();}catch(e){}
+  reader=null;writer=null;lineBuf='';data=null;
+  for(const k of Object.keys(pending)){clearTimeout(pending[k].timer);pending[k].resolve(null);delete pending[k];}
+  try{if(p)await p.close();}catch(e){}
+}
+function onDisconnected(){
+  if(!port)return;
+  teardown();
+  connError(null);
+  setUi('connect');setLink('not connected');
+  toast('Unit disconnected',true);
+}
+async function disconnectUnit(){
+  if(!port)return;
+  await teardown();
+  connError(null);
+  setUi('connect');setLink('not connected');
+}
+// Not re-entrant by design: a second click during the up-to-~30 s handshake
+// would open a second port over the first one's globals, cross the two
+// read loops in the pending map, and leak the first port with its reader
+// still locked.
+async function connectUnit(forceChooser){
+  if(connecting||port)return;
+  connecting=true;
+  $('btnConnect').disabled=true;
+  try{
+    connError(null);
+    let chosen=null;
+    try{
+      if(!forceChooser){
+        const granted=await navigator.serial.getPorts();
+        if(granted.length===1)chosen=granted[0];
+      }
+      if(!chosen)chosen=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]});
+    }catch(e){return;} // chooser dismissed
+    try{await chosen.open({baudRate:115200});}
+    catch(e){connError('Could not open the port. Close the Arduino Serial Monitor, pio device monitor, or any web-flasher tab holding it, then try again.');return;}
+    port=chosen;
+    writer=port.writable.getWriter();
+    reader=port.readable.getReader();
+    readLoop();
+    setLink('connecting…');
+    const pong=await request('ping?','pong',2000,8);
+    if(!pong){
+      connError('No response from the unit. Is this the right port, and is the status-monitor firmware flashed?');
+      await teardown();setLink('not connected');return;
+    }
+    const panel=await request('panel?','panel',4000,4);
+    if(!panel){
+      connError('The unit answered but never sent its panel state; try reconnecting.');
+      await teardown();setLink('not connected');return;
+    }
+    data=panel;sel=data.mode;
+    setUi('main');
+    renderModes();renderPreviews();setLink(data.link);
+  }finally{
+    connecting=false;
+    $('btnConnect').disabled=false;
+  }
+}
+
+// ----------------------------------------------------- previews (mirrored
+// from web_panel_page.h — keep the two render blocks in step)
+function boost(c){const m=Math.max(c[0],c[1],c[2]);if(!m)return null;const f=Math.min(210/m,18);return 'rgb('+c.map(v=>Math.min(255,Math.round(v*f))).join(',')+')';}
+function screen(id){return data.screens.find(s=>s.id===id)||null;}
+function darkRows(){return Array(6).fill('..........');}
+function cornerRows(){const r=darkRows();const p=data.silent_pixel||[0,9];r[p[0]]=r[p[0]].substring(0,p[1])+'#'+r[p[0]].substring(p[1]+1);return r;}
+function grid(rows,color,strength){
+  const g=document.createElement('div');g.className='grid';
+  const lit=boost(color);
+  for(let y=0;y<6;y++)for(let x=0;x<10;x++){
+    const d=document.createElement('div');d.className='px';
+    const ch=rows[y][x];
+    let on=ch==='#';
+    if(ch>='1'&&ch<='8')on=strength!=null&&strength>=+ch;
+    if(on&&lit){d.style.background=lit;d.style.boxShadow='0 0 6px '+lit;}
+    g.appendChild(d);
+  }
+  return g;
+}
+function tile(title,sub,rows,color,strength){
+  const t=document.createElement('div');t.className='tile';
+  t.appendChild(grid(rows,color,strength));
+  const c=document.createElement('div');c.className='cap';c.textContent=title;t.appendChild(c);
+  const s=document.createElement('div');s.className='sub';s.textContent=sub||' ';t.appendChild(s);
+  return t;
+}
+function renderModes(){
+  $('mNormal').className='mode'+(sel==='normal'?' sel':'');
+  $('mSilent').className='mode'+(sel==='silent'?' sel':'');
+}
+function renderPreviews(){
+  const silent=sel==='silent';
+  $('idleNote').textContent=silent
+    ?'Silent: one dim corner pixel while not connected; once connected with nothing detected, the panel is completely dark. Boot greeting and selftest sweep are skipped.'
+    :'Normal: a face in the state hue; the connected face greets in green for 5 s, then idles white with a gentle bob.';
+  const idle=$('idleTiles');idle.textContent='';
+  const IDLE=[
+    ['greeting','Boot greeting',silent?'skipped':'warm amber, fades in and out'],
+    ['face_scanning','Scanning',silent?'corner pixel, blue':'wide-eyed, blue'],
+    ['face_connecting','Connecting',silent?'corner pixel, amber':'>< effort, amber'],
+    ['face_connected','Connected, no alerts',silent?'every pixel off':'green 5 s, then white, bobs'],
+    ['face_backoff','Backoff / fault',silent?'corner pixel, red':'sad, red']
+  ];
+  for(const [id,title,sub] of IDLE){
+    const s=screen(id);if(!s)continue;
+    let rows=s.rows;
+    if(silent)rows=(id==='greeting'||id==='face_connected')?darkRows():cornerRows();
+    idle.appendChild(tile(title,sub,rows,s.color,null));
+  }
+  const al=$('alertTiles');al.textContent='';
+  const ALERTS=[
+    ['alert_ka','Ka band','strength 7 of 8',7],
+    ['alert_k','K band','strength 5 of 8',5],
+    ['alert_x','X band','strength 4 of 8',4],
+    ['alert_other','Other (MRCD…)','strength 3 of 8',3],
+    ['alert_laser','Laser','full brightness, ignores mute',8],
+    ['direction_front','Direction: front','R8 only, one alert, Ka shown',5],
+    ['direction_rear','Direction: rear','R8 only, one alert, Ka shown',5],
+    ['direction_side','Direction: side','R8 only, one alert, Ka shown',5]
+  ];
+  for(const [id,title,sub,st] of ALERTS){
+    const s=screen(id);if(!s)continue;
+    al.appendChild(tile(title,sub,s.rows,s.color,st));
+  }
+  const bl=$('blipTiles');bl.textContent='';
+  const half=['##########','##########','##########','..........','..........','..........'];
+  const row1=['##########','..........','..........','..........','..........','..........'];
+  bl.appendChild(tile('New Ka signal','top half, red, 80 ms',half,[255,0,0],null));
+  bl.appendChild(tile('New K signal','top row, amber, 80 ms',row1,[255,144,0],null));
+}
+async function setMode(m){
+  if(!data||sel===m)return;
+  const prev=data.mode;
+  sel=m;renderModes();renderPreviews();
+  inflight++;
+  try{
+    const reply=waitFor('mode-ack',15000);
+    await sendLine(PREFIX+'mode='+m);
+    const j=await reply;
+    if(!j||!j.ok)throw new Error('rejected');
+    data.mode=m;
+    toast(j.persisted?'Saved to the unit':'Applied, but could not persist to flash',!j.persisted);
+  }catch(e){
+    sel=prev;renderModes();renderPreviews();
+    toast('The unit didn’t confirm; reverted',true);
+  }finally{
+    inflight--;
+  }
+}
+setInterval(async()=>{
+  if(!port||!data)return;
+  const j=await request('link?','link',3000,1);
+  if(!j)return;
+  setLink(j.link);
+  // Adopt the unit's reported mode when no save is in flight, so a change
+  // made elsewhere (WiFi panel, another window) can't leave this page
+  // showing a mode the unit is not running.
+  if(!inflight&&(j.mode==='normal'||j.mode==='silent')&&j.mode!==sel){
+    sel=data.mode=j.mode;renderModes();renderPreviews();
+  }
+},4000);
+
+// ------------------------------------------------------------------- boot
+async function init(){
+  const gate=gateCheck();
+  if(gate){showGate(gate);return;}
+  navigator.serial.addEventListener('disconnect',e=>{if(e.target===port)onDisconnected();});
+  setUi('connect');
+  try{
+    const granted=await navigator.serial.getPorts();
+    if(granted.length===1)$('portHint').style.display='inline';
+  }catch(e){}
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+> r8w:ping?
+r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 24 2026 22:55:38"}
+> r8w:info?
+r8w:info={"proto":2,"build":"Aug 24 2026 22:55:38","link":"scanning","detector":{"enrolled":true,"addr":"aa:bb:cc:dd:ee:ff","model":"R8","fw":"1.0.9","sw":"R8W_1.09"},"owner":{"enrolled":true},"repair":{"open":false,"remaining_s":0},"heap":123456,"uptime_s":42}
+> r8w:unpair-detector!
+r8w:unpair-ack={"ok":true,"enrollment":"open"}
+> r8w:unpair-detector!
+r8w:err={"error":"could not delete the detector bond"}
+> r8w:phone-window!
+r8w:phone-window-ack={"ok":true,"open":true,"window_s":300}
+> r8w:link?
+r8w:link={"mode":"normal","link":"scanning"}
+> r8w:panel?
+r8w:panel={"mode":"normal","link":"scanning","screens":[]}
+> r8w:panel?
+r8w:err={"error":"panel state overflowed its buffer"}
+> r8w:mode=silent
+r8w:mode-ack={"ok":true,"mode":"silent","persisted":true}
+> r8w:mode=normal
+r8w:mode-ack={"ok":true,"mode":"normal","persisted":false}
+> r8w:mode=blue
+r8w:err={"error":"mode must be normal or silent"}
+> r8w:reboot!
+r8w:err={"error":"unknown command"}
+> hello there
+> r8w:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+r8w:link?
+r8w:link={"mode":"normal","link":"scanning"}
+r8w:link={"mode":"normal","link":"scanning"}
+r8w:mode-ack={"ok":true,"mode":"silent","persisted":true}
+r8w:link={"mode":"silent","link":"scanning"}
+> r8w:config?
+r8w:config={"mode":"normal","face_level":12,"night_pct":25,"bob_ms":1432,"green_ms":5000,"k_confirm_ms":500,"quiet_connect":true,"blip":{"ka":true,"k":true,"ms":80},"bands":{"x":true,"k":true,"ka":true,"other":true},"colors":{"x":"003800","k":"402400","ka":"480000","laser":"FF0000","other":"282828"},"faces":{"scanning":"0000FF","connecting":"FFAA00","connected_new":"00FF00","connected":"FFFFFF","backoff":"FF0000"},"radar":"28DC5A"}
+> r8w:set=face_level=64
+r8w:set-ack={"ok":true,"key":"face_level","value":"64","persisted":true}
+> r8w:set=face_level=0
+r8w:err={"error":"face_level must be 1-255"}
+> r8w:set=k_confirm_ms=800
+r8w:set-ack={"ok":true,"key":"k_confirm_ms","value":"800","persisted":true}
+> r8w:set=k_confirm_ms=99999
+r8w:err={"error":"k_confirm_ms must be 0-10000"}
+> r8w:set=color_ka=FF2000
+r8w:set-ack={"ok":true,"key":"color_ka","value":"FF2000","persisted":true}
+> r8w:set=color_ka=RED
+r8w:err={"error":"color must be RRGGBB hex"}
+> r8w:set=band_x=off
+r8w:set-ack={"ok":true,"key":"band_x","value":"off","persisted":true}
+> r8w:set=color_radar=FF00AA
+r8w:set-ack={"ok":true,"key":"color_radar","value":"FF00AA","persisted":true}
+> r8w:set=color_radar=red
+r8w:err={"error":"color must be RRGGBB hex"}
+> r8w:set=band_x=maybe
+r8w:err={"error":"value must be on or off"}
+> r8w:set=blip_ms=5000
+r8w:err={"error":"blip_ms must be 10-2000"}
+> r8w:set=night_pct=40
+r8w:set-ack={"ok":true,"key":"night_pct","value":"40","persisted":true}
+> r8w:set=night_pct=0
+r8w:err={"error":"night_pct must be 1-100"}
+> r8w:set=night_pct=101
+r8w:err={"error":"night_pct must be 1-100"}
+> r8w:set=warp_drive=on
+r8w:err={"error":"unknown key"}
+> r8w:set=face_level
+r8w:err={"error":"set needs key=value"}
+> r8w:preview=ka:7:F
+r8w:preview-ack={"ok":true}
+> r8w:preview=k:5:0
+r8w:preview-ack={"ok":true}
+> r8w:preview=k:9:0
+r8w:err={"error":"preview needs band:rssi:dir or clear"}
+> r8w:preview=clear
+r8w:preview-ack={"ok":true,"cleared":true}
+> r8w:clock=780:360:1180
+r8w:clock-ack={"ok":true,"now":780,"sunrise":360,"sunset":1180,"night":false}
+> r8w:clock=1300:360:1180
+r8w:clock-ack={"ok":true,"now":1300,"sunrise":360,"sunset":1180,"night":true}
+> r8w:clock=300:360:1180
+r8w:clock-ack={"ok":true,"now":300,"sunrise":360,"sunset":1180,"night":true}
+> r8w:clock=700:0:1440
+r8w:clock-ack={"ok":true,"now":700,"sunrise":0,"sunset":1440,"night":false}
+> r8w:clock=700:0:0
+r8w:clock-ack={"ok":true,"now":700,"sunrise":0,"sunset":0,"night":true}
+> r8w:clock=1500:360:1180
+r8w:err={"error":"clock needs now:sunrise:sunset in minutes since midnight"}
+> r8w:clock=780:360
+r8w:err={"error":"clock needs now:sunrise:sunset in minutes since midnight"}
+> r8w:clock=noon:360:1180
+r8w:err={"error":"clock needs now:sunrise:sunset in minutes since midnight"}
+> r8w:clock=780:360:1180:9
+r8w:err={"error":"clock needs now:sunrise:sunset in minutes since midnight"}
+> r8w:screen-set=face_connected:00FF80:..#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:screen-ack={"ok":true,"id":"face_connected","persisted":true}
+> r8w:screen-set=alert_ka:-:..#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:screen-ack={"ok":true,"id":"alert_ka","persisted":true}
+> r8w:screen-set=warp_core:00FF80:..#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:err={"error":"unknown screen"}
+> r8w:screen-set=greeting:ZZZZZZ:..#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:err={"error":"color must be RRGGBB hex or -"}
+> r8w:screen-set=greeting:-:..#....#../too/short
+r8w:err={"error":"rows must be 6 rows of 10 characters from . # 1-8"}
+> r8w:screen-set=greeting:-:9.#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:err={"error":"rows must be 6 rows of 10 characters from . # 1-8"}
+> r8w:screen-clear=alert_ka
+r8w:screen-ack={"ok":true,"id":"alert_ka","cleared":true,"persisted":true}
+> r8w:screen-clear=all
+r8w:screen-ack={"ok":true,"id":"all","cleared":true,"persisted":true}
+> r8w:screen-clear=warp_core
+r8w:err={"error":"unknown screen"}
+> r8w:screen-preview=alert_k:FFAA00:..#....#../.#.#..#.#./........../...#..#.../....##..../..........
+r8w:screen-ack={"ok":true,"id":"alert_k","preview":true}
+> r8w:screen-preview=clear
+r8w:screen-ack={"ok":true,"preview":false}
+> r8w:events=on
+r8w:events-ack={"ok":true,"events":true}
+> r8w:events=maybe
+r8w:err={"error":"events must be on or off"}
+r8w:err={"error":"events not supported on this channel"}
+r8w:evt={"t":"link","link":"connected"}
+r8w:evt={"t":"alerts","alerts":[{"band":"KA","rssi":7,"dir":"F","mute":1},{"band":"K","rssi":3,"dir":"0","mute":2}]}
+r8w:evt={"t":"link","link":"scanning"}
+r8w:evt={"t":"clear"}
+> r8w:events=off
+r8w:events-ack={"ok":true,"events":false}
+r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 24 2026 22:55:38"}
+> r8w:road=65:mph
+r8w:road-ack={"ok":true,"limit":65,"unit":"mph"}
+> r8w:road=65:mph:US-101
+r8w:road-ack={"ok":true,"limit":65,"unit":"mph","street":"US-101"}
+> r8w:road?
+r8w:road={"limit":65,"unit":"mph","street":"US-101"}
+> r8w:road=clear
+r8w:road-ack={"ok":true,"limit":null}
+> r8w:waze=Police 0.4 mi
+r8w:waze-ack={"ok":true,"text":"Police 0.4 mi"}
+> r8w:waze=clear
+r8w:waze-ack={"ok":true,"text":null}

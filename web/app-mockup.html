@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>R8W Panel app mockup</title>
+<!--
+  Interactive design mockup of the planned iOS/Android companion app
+  (see .claude plan: Flutter + BLE config service). Nothing here talks to
+  hardware — every interaction is simulated so the UI can be judged before
+  implementation. The Flutter build copies this screen-for-screen.
+
+  Screen art is copied verbatim from arduino/r8w_status_monitor/screen_art.h;
+  the LED preview renderer ports boost() from web/serial-panel.html.
+
+  Open from disk. Desktop shows a phone frame plus review jump-links;
+  a real phone shows the app full-screen.
+-->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  /* palette — warm plum-charcoal, candy-warm accent (OKLCH) */
+  --bg:oklch(0.17 0.02 320);
+  --surface:oklch(0.22 0.025 315);
+  --surface-2:oklch(0.27 0.03 312);
+  --line:oklch(0.32 0.03 312);
+  --ink:oklch(0.95 0.012 320);
+  --muted:oklch(0.74 0.03 315);
+  --faint:oklch(0.58 0.03 315);
+  --accent:oklch(0.8 0.15 65);
+  --accent-soft:oklch(0.8 0.15 65 / .16);
+  --accent-ink:oklch(0.24 0.05 65);
+  --well:oklch(0.13 0.012 300);
+  --good:oklch(0.78 0.17 150);
+  --bad:oklch(0.7 0.19 22);
+  /* state + band hues (UI chips — AA on dark) */
+  --scanning:#56a8ff; --connecting:#ffb04d; --connected:#5fdd85; --backoff:#ff6b7a;
+  --ka:#ff6b6b; --k:#ffb04d; --x:#5fd97d; --laser:#ff5247; --other:#aab0bf;
+  --pairing:#e879f9;
+  --r-card:20px; --r-ctl:14px;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --z-sheet-backdrop:40; --z-sheet:41; --z-toast:50;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{
+  background:oklch(0.12 0.015 300);
+  color:var(--ink);
+  font:15px/1.5 Nunito,ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+
+/* ---------------------------------------------------------------- stage */
+.stage{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:34px 16px}
+.stage-note{color:oklch(0.6 0.02 315);font-size:13px;text-align:center;max-width:420px}
+.stage-note strong{color:oklch(0.78 0.03 315)}
+.jump{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.jump button{background:oklch(0.2 0.02 312);border:1px solid oklch(0.3 0.025 312);color:oklch(0.8 0.02 315);
+  border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;transition:all .18s var(--ease)}
+.jump button:hover{background:oklch(0.26 0.03 312);color:var(--ink)}
+.phone{
+  width:390px;height:800px;background:var(--bg);border-radius:44px;overflow:hidden;position:relative;
+  border:6px solid oklch(0.28 0.015 300);
+  box-shadow:0 30px 80px oklch(0 0 0 / .55),0 4px 16px oklch(0 0 0 / .4);
+  display:flex;flex-direction:column;
+}
+@media(max-width:760px){
+  .stage{padding:0;gap:0}
+  .stage-note,.jump{display:none}
+  .phone{width:100%;height:100dvh;border-radius:0;border:0;box-shadow:none}
+}
+
+/* ------------------------------------------------------------ app shell */
+.statusbar{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;
+  padding:12px 22px 4px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.statusbar .sb-right{display:flex;gap:6px;align-items:center}
+.banner{flex:0 0 auto;margin:6px 14px 0;padding:8px 14px;border-radius:12px;font-size:13px;font-weight:600;
+  background:var(--accent-soft);color:var(--accent);display:none;align-items:center;gap:8px}
+.banner.show{display:flex}
+.banner .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.screens{flex:1 1 auto;position:relative;overflow:hidden}
+.screen{position:absolute;inset:0;overflow-y:auto;padding:10px 18px 26px;
+  opacity:0;pointer-events:none;transform:translateY(6px);transition:opacity .2s var(--ease),transform .2s var(--ease)}
+.screen.on{opacity:1;pointer-events:auto;transform:none}
+.tabbar{flex:0 0 auto;display:flex;border-top:1px solid var(--line);background:oklch(0.19 0.022 315);padding:6px 8px calc(10px + env(safe-area-inset-bottom))}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0 4px;
+  color:var(--faint);font-size:11.5px;font-weight:700;border-radius:14px;transition:color .18s var(--ease)}
+.tabbar button svg{width:23px;height:23px}
+.tabbar button.on{color:var(--accent)}
+.tabbar.hidden{display:none}
+
+/* ------------------------------------------------------------- shared UI */
+h1{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.pagehead{display:flex;align-items:center;gap:10px;padding:8px 0 14px}
+.pagehead .back{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--surface);flex:0 0 auto}
+.pagehead .back svg{width:18px;height:18px}
+.pagehead .spacer{flex:1}
+.card{background:var(--surface);border-radius:var(--r-card);padding:16px;margin-bottom:14px}
+.grouplabel{font-size:13px;font-weight:800;color:var(--faint);margin:20px 4px 8px;letter-spacing:.01em}
+.row{display:flex;align-items:center;gap:12px;padding:13px 2px;min-height:52px}
+.row + .row{border-top:1px solid var(--line)}
+.row .grow{flex:1;min-width:0}
+.row .lbl{font-weight:700;font-size:15px}
+.row .sub{color:var(--muted);font-size:13px;line-height:1.35;margin-top:1px}
+.chev{color:var(--faint);flex:0 0 auto}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;padding:3px 11px;border-radius:999px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border-radius:16px;
+  background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:16px;transition:transform .15s var(--ease),filter .15s var(--ease)}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:var(--surface-2);color:var(--ink)}
+.btn.danger{background:oklch(0.36 0.09 22);color:oklch(0.92 0.05 22)}
+.btn:disabled{opacity:.45;cursor:default}
+/* switch */
+.sw{position:relative;width:50px;height:30px;border-radius:999px;background:var(--surface-2);flex:0 0 auto;transition:background .18s var(--ease);border:1px solid var(--line)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:oklch(0.85 0.01 315);transition:transform .18s var(--ease)}
+.sw.on{background:var(--accent);border-color:var(--accent)}
+.sw.on::after{transform:translateX(20px);background:var(--accent-ink)}
+.sw.locked{opacity:.55}
+/* slider */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:none}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:var(--surface-2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--accent);margin-top:-8px;box-shadow:0 2px 6px oklch(0 0 0/.4)}
+input[type=range]::-moz-range-track{height:8px;border-radius:999px;background:var(--surface-2)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--accent)}
+/* segmented */
+.seg{display:flex;background:var(--surface-2);border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;padding:9px 0;border-radius:10px;font-weight:800;font-size:14px;color:var(--muted);transition:all .18s var(--ease)}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+/* swatch */
+.swatch{width:30px;height:30px;border-radius:10px;border:2px solid oklch(1 0 0/.14);flex:0 0 auto}
+/* toast */
+#toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%) translateY(8px);z-index:var(--z-toast);
+  background:oklch(0.3 0.03 312);border:1px solid var(--line);border-radius:14px;padding:10px 18px;
+  font-size:14px;font-weight:700;opacity:0;pointer-events:none;transition:all .22s var(--ease);white-space:nowrap;max-width:90%}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#toast.bad{background:oklch(0.32 0.08 22);border-color:oklch(0.45 0.1 22)}
+/* sheet */
+.sheet-back{position:absolute;inset:0;background:oklch(0 0 0/.5);z-index:var(--z-sheet-backdrop);opacity:0;pointer-events:none;transition:opacity .2s var(--ease)}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:var(--z-sheet);background:var(--surface-2);
+  border-radius:24px 24px 0 0;padding:20px 20px calc(22px + env(safe-area-inset-bottom));
+  transform:translateY(105%);transition:transform .26s var(--ease)}
+.sheet-back.show{opacity:1;pointer-events:auto}
+.sheet.show{transform:none}
+.sheet h3{font-size:17px;font-weight:800;margin-bottom:6px}
+.sheet p{color:var(--muted);font-size:14px;margin-bottom:16px}
+
+/* --------------------------------------------------------- LED previews */
+.led{display:grid;gap:2px;justify-content:center;padding:8px;background:var(--well);border-radius:12px;touch-action:none}
+.led .px{border-radius:26%;background:oklch(0.19 0.012 300)}
+.led-caption{text-align:center;color:var(--faint);font-size:12px;font-weight:600;margin-top:8px}
+
+/* ------------------------------------------------------------- scan page */
+.hero-face{margin:44px auto 8px;width:min(240px,72%)}
+.scan-title{text-align:center;font-size:24px;font-weight:800;margin-top:18px}
+.scan-sub{text-align:center;color:var(--muted);margin:6px 22px 26px;font-size:14.5px}
+.dev{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);
+  border-radius:16px;padding:14px 16px;margin-bottom:10px;transition:background .15s var(--ease)}
+.dev:active{background:var(--surface-2)}
+.dev .rssi{display:flex;align-items:flex-end;gap:2px;height:18px;flex:0 0 auto}
+.dev .rssi i{width:4px;border-radius:2px;background:var(--faint)}
+.dev .rssi i.on{background:var(--connected)}
+.dev.other{opacity:.45}
+.scan-perm{color:var(--faint);font-size:12.5px;text-align:center;margin-top:14px;padding:0 10px}
+
+/* ------------------------------------------------------------ dashboard */
+.mirror-wrap{padding:18px 14px 12px}
+.linkline{display:flex;align-items:center;justify-content:center;gap:8px;margin:2px 0 12px}
+.statusword{font-weight:800;font-size:15px}
+.alertcard{overflow:hidden;transition:opacity .25s var(--ease)}
+.alertcard.idle{opacity:.85}
+.meter{display:flex;gap:4px;margin-top:10px}
+.meter i{flex:1;height:12px;border-radius:4px;background:var(--surface-2)}
+.logline{display:flex;gap:10px;padding:7px 2px;font-size:13.5px;border-top:1px solid var(--line);align-items:baseline}
+.logline:first-child{border-top:0}
+.logline time{color:var(--faint);font-size:12px;flex:0 0 44px;font-weight:700}
+.logline span{color:var(--muted)}
+
+/* -------------------------------------------------------------- gallery */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.tilebtn{background:var(--surface);border-radius:16px;padding:12px;text-align:left;position:relative;transition:transform .15s var(--ease)}
+.tilebtn:active{transform:scale(.96)}
+.tilebtn .cap{font-weight:700;font-size:14px;margin-top:9px}
+.tilebtn .sub{color:var(--faint);font-size:12px;margin-top:1px}
+.tilebtn .badge{position:absolute;top:9px;right:9px;font-size:10.5px;font-weight:800;background:var(--accent);color:var(--accent-ink);
+  border-radius:999px;padding:2px 8px}
+
+/* --------------------------------------------------------------- editor */
+.ed-preview{padding:14px}
+.ed-strength{display:flex;align-items:center;gap:12px;margin-top:12px}
+.ed-strength label{font-size:13px;font-weight:700;color:var(--muted);flex:0 0 auto}
+.ed-strength output{font-weight:800;flex:0 0 24px;text-align:center}
+#edGrid .px{cursor:pointer}
+#edGrid .px.digit{display:grid;place-items:center;font-size:13px;font-weight:800;color:oklch(0.62 0.03 315)}
+.toolrow{display:flex;gap:8px;margin-top:14px}
+.tool{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;border-radius:14px;
+  background:var(--surface);font-size:12.5px;font-weight:800;color:var(--muted);border:2px solid transparent;transition:all .15s var(--ease)}
+.tool.on{border-color:var(--accent);color:var(--ink);background:var(--surface-2)}
+.tool .ic{width:22px;height:22px;border-radius:7px}
+.digits{display:flex;gap:6px;margin-top:10px}
+.digits button{flex:1;padding:8px 0;border-radius:10px;background:var(--surface);font-weight:800;font-size:14px;color:var(--muted);border:2px solid transparent}
+.digits button.on{border-color:var(--accent);color:var(--ink)}
+.digits.disabled{opacity:.4;pointer-events:none}
+.ed-colors{display:flex;gap:10px;margin-top:14px;align-items:center}
+.ed-colors .swatch{width:34px;height:34px;border-radius:12px;cursor:pointer;transition:transform .15s var(--ease)}
+.ed-colors .swatch.on{transform:scale(1.18);border-color:var(--ink)}
+.ed-actions{display:flex;gap:10px;margin-top:16px}
+.ed-actions .btn{padding:12px}
+.ed-note{color:var(--faint);font-size:12.5px;text-align:center;margin-top:10px}
+.iconbtn{width:38px;height:38px;border-radius:12px;background:var(--surface);display:grid;place-items:center;flex:0 0 auto}
+.iconbtn:disabled{opacity:.35}
+.iconbtn svg{width:18px;height:18px}
+
+/* -------------------------------------------------------------- settings */
+.modecards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modecard{background:var(--surface);border:2px solid transparent;border-radius:16px;padding:12px;text-align:left;transition:border-color .18s var(--ease)}
+.modecard.on{border-color:var(--accent)}
+.modecard .cap{font-weight:800;margin-top:8px;font-size:14.5px}
+.modecard .cap .tick{color:var(--accent);display:none}
+.modecard.on .cap .tick{display:inline}
+.modecard .sub{color:var(--faint);font-size:12px;line-height:1.35;margin-top:2px}
+.bandchip{width:44px;text-align:center;flex:0 0 auto}
+
+/* connected-face bob + pairing pulse (motion = state) */
+@keyframes bob{0%,49%{transform:none}50%,100%{transform:translateY(var(--bob,4px))}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="jump" role="navigation" aria-label="Mockup screens">
+    <button onclick="Mock.jump('scan')">1 · Find &amp; pair</button>
+    <button onclick="Mock.jump('dash')">2 · Dashboard</button>
+    <button onclick="Mock.jump('gallery')">3 · Screens</button>
+    <button onclick="Mock.jump('editor')">4 · Pixel editor</button>
+    <button onclick="Mock.jump('settings')">5 · Settings</button>
+    <button onclick="Mock.jump('detector')">6 · Detector</button>
+  </div>
+
+  <div class="phone" id="phone">
+    <div class="statusbar"><span id="clock">9:41</span>
+      <span class="sb-right">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Bluetooth"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>
+        <svg width="22" height="12" viewBox="0 0 26 13" aria-label="Battery"><rect x="1" y="1" width="21" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".5"/><rect x="3" y="3" width="14" height="7" rx="2" fill="currentColor"/><rect x="23.5" y="4.5" width="2" height="4" rx="1" fill="currentColor" opacity=".5"/></svg>
+      </span>
+    </div>
+    <div class="banner" id="banner"><span class="dot"></span><span id="bannerText">unit busy, mid-chat with the detector…</span></div>
+
+    <div class="screens">
+
+      <!-- ============================================= 1 · scan / pair -->
+      <section class="screen" id="s-scan">
+        <div class="hero-face"><div class="led" id="scanFace" aria-hidden="true"></div></div>
+        <div class="scan-title" id="scanTitle">Meet your panel</div>
+        <p class="scan-sub" id="scanSub">It's out there blinking at you. Let's introduce it to this phone.</p>
+        <div id="scanCta"><button class="btn" onclick="Mock.startScan()">Find my panel</button></div>
+        <div id="scanList" style="display:none"></div>
+        <p class="scan-perm">New panels listen for a phone for <strong>one minute after power-on</strong>, then go quiet. Missed it? Power-cycle the panel, or hold its button for 3 seconds.</p>
+        <p class="scan-perm">Bluetooth is only used to talk to your panel. Nothing leaves your phone.</p>
+      </section>
+
+      <!-- ================================================ 2 · dashboard -->
+      <section class="screen" id="s-dash">
+        <div class="pagehead"><h1>Panel</h1><span class="spacer"></span>
+          <span class="chip" id="linkChip" style="background:oklch(0.3 0.06 150);color:var(--connected)">● Connected</span>
+        </div>
+        <div class="card mirror-wrap">
+          <div class="led" id="mirror" aria-label="Live panel mirror"></div>
+          <div class="led-caption" id="mirrorCap">what your panel shows right now</div>
+        </div>
+        <div class="card alertcard idle" id="alertCard">
+          <div class="row" style="padding:0;min-height:0;border:0">
+            <span class="chip bandchip" id="alBand" style="background:oklch(0.3 0.02 315);color:var(--muted)">—</span>
+            <div class="grow"><div class="lbl" id="alTitle">All clear</div>
+              <div class="sub" id="alSub">Watching quietly. The panel wears its idle face.</div></div>
+            <span class="chip" id="alDir" style="display:none;background:var(--surface-2);color:var(--ink)">▲ front</span>
+          </div>
+          <div class="meter" id="alMeter" aria-label="Signal strength"></div>
+        </div>
+        <div class="card" style="padding:12px 16px">
+          <div class="row" style="padding:4px 0;min-height:0;border:0">
+            <div class="grow"><div class="lbl">Display mode</div></div>
+            <div class="seg" style="width:190px" id="modeSeg">
+              <button class="on" onclick="Mock.setMode('normal',this)">Normal</button>
+              <button onclick="Mock.setMode('silent',this)">Silent</button>
+            </div>
+          </div>
+        </div>
+        <div class="grouplabel">Recent activity</div>
+        <div class="card" id="log" style="padding:8px 16px"></div>
+      </section>
+
+      <!-- ================================================== 3 · gallery -->
+      <section class="screen" id="s-gallery">
+        <div class="pagehead"><h1>Screens</h1><span class="spacer"></span></div>
+        <p style="color:var(--muted);font-size:13.5px;margin:-6px 2px 14px">Every face and alert your panel can pull. Tap one to repaint it.</p>
+        <div id="galleryGroups"></div>
+      </section>
+
+      <!-- =================================================== 4 · editor -->
+      <section class="screen" id="s-editor">
+        <div class="pagehead">
+          <button class="back" onclick="Mock.go('gallery')" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div><h1 style="font-size:18px" id="edTitle">Connected face</h1>
+          <div style="color:var(--faint);font-size:12px;font-weight:700" id="edSub">idle · bobs when linked</div></div>
+          <span class="spacer"></span>
+          <button class="iconbtn" id="edUndo" onclick="Editor.undo()" aria-label="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+          <button class="iconbtn" id="edRedo" onclick="Editor.redo()" aria-label="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+        </div>
+
+        <div class="card ed-preview">
+          <div class="led" id="edPreview" aria-label="Panel preview"></div>
+          <div class="ed-strength" id="edStrengthRow">
+            <label for="edStrength">strength</label>
+            <input type="range" id="edStrength" min="1" max="8" value="5" oninput="Editor.strength(+this.value)">
+            <output id="edStrengthOut">5</output>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px">
+          <div class="led" id="edGrid" aria-label="Paint grid"></div>
+          <div class="toolrow" role="radiogroup" aria-label="Paint tool">
+            <button class="tool" data-tool="off" onclick="Editor.tool('off')"><span class="ic" style="background:oklch(0.19 0.012 300);border:2px solid var(--line)"></span>Off</button>
+            <button class="tool on" data-tool="lit" onclick="Editor.tool('lit')"><span class="ic" id="toolLitIc" style="background:#fff"></span>Lit</button>
+            <button class="tool" data-tool="digit" onclick="Editor.tool('digit')"><span class="ic" style="display:grid;place-items:center;background:var(--surface-2);font-size:13px;font-weight:800" id="toolDigitIc">5</span>Strength</button>
+          </div>
+          <div class="digits" id="digits"></div>
+          <div class="ed-colors" id="edColors">
+            <span style="font-size:13px;font-weight:700;color:var(--muted);margin-right:2px">color</span>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px 16px">
+          <div class="row" style="padding:2px 0;min-height:0;border:0">
+            <div class="grow"><div class="lbl">Show on panel while editing</div>
+              <div class="sub">Streams each stroke to the real matrix</div></div>
+            <button class="sw" id="swLive" onclick="Editor.live(this)" role="switch" aria-checked="false" aria-label="Show on panel"></button>
+          </div>
+        </div>
+
+        <div class="ed-actions">
+          <button class="btn ghost" onclick="Editor.revert()">Revert</button>
+          <button class="btn" onclick="Editor.save()">Save to panel</button>
+        </div>
+        <div class="ed-note" id="edHint">tip: drag to paint · long-press a cell to pick up its tool</div>
+      </section>
+
+      <!-- ================================================= 5 · settings -->
+      <section class="screen" id="s-settings">
+        <div class="pagehead"><h1>Settings</h1><span class="spacer"></span></div>
+
+        <div class="grouplabel">Display</div>
+        <div class="modecards" id="setModeCards">
+          <button class="modecard on" data-mode="normal" onclick="Mock.setMode('normal')">
+            <div class="led" data-mini="face_connected" style="--px:9px"></div>
+            <div class="cap">Normal <span class="tick">✓</span></div>
+            <div class="sub">Faces while idle, full alert screens</div>
+          </button>
+          <button class="modecard" data-mode="silent" onclick="Mock.setMode('silent')">
+            <div class="led" data-mini="silent" style="--px:9px"></div>
+            <div class="cap">Silent <span class="tick">✓</span></div>
+            <div class="sub">Dark until something matters</div>
+          </button>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <div class="row" style="border:0;padding-top:2px">
+            <div class="grow"><div class="lbl">Face brightness</div><div class="sub" id="brightOut">12 / 255 · parking-garage friendly</div></div>
+            <div class="led" data-mini="face_connected" id="brightMini" style="--px:6px"></div>
+          </div>
+          <input type="range" min="1" max="255" value="12" oninput="Mock.bright(+this.value)" aria-label="Face brightness">
+          <div class="row">
+            <div class="grow"><div class="lbl">Connected face bobs</div><div class="sub">A gentle one-row breathe, every 1.4 s</div></div>
+            <button class="sw on" onclick="Mock.sw(this)" role="switch" aria-checked="true" aria-label="Bob animation"></button>
+          </div>
+        </div>
+
+        <div class="grouplabel">Faces</div>
+        <div class="card" id="faceRows"></div>
+
+        <div class="grouplabel">Bands</div>
+        <div class="card" id="bandRows"></div>
+
+        <div class="grouplabel">K-band manners</div>
+        <div class="card">
+          <div class="row" style="border:0;padding-top:2px">
+            <div class="grow"><div class="lbl">Hold new K signals</div>
+              <div class="sub">Waits for the detector's mute call before showing anything, so blind-spot radar never flashes.</div></div>
+            <output id="kOut" style="font-weight:800;font-size:16px;color:var(--accent)">500&nbsp;ms</output>
+          </div>
+          <input type="range" min="0" max="2000" step="100" value="500" oninput="Mock.kms(+this.value)" aria-label="K-band confirm delay">
+        </div>
+
+        <div class="grouplabel">New-signal blips</div>
+        <div class="card">
+          <div class="row" style="border:0">
+            <div class="grow"><div class="lbl">Ka blip</div><div class="sub">Top half flashes red, once per new signal</div></div>
+            <button class="sw on" onclick="Mock.sw(this)" role="switch" aria-checked="true" aria-label="Ka blip"></button>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="lbl">K blip</div><div class="sub">Top row flashes amber</div></div>
+            <button class="sw on" onclick="Mock.sw(this)" role="switch" aria-checked="true" aria-label="K blip"></button>
+          </div>
+        </div>
+
+        <div class="grouplabel">Hardware</div>
+        <div class="card" style="padding:4px 16px">
+          <button class="row" style="width:100%;text-align:left;border:0" onclick="Mock.go('detector')">
+            <div class="grow"><div class="lbl">Radar detector</div><div class="sub">Uniden R8W · connected</div></div>
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+          <button class="row" style="width:100%;text-align:left" onclick="Mock.toast('Firmware 2026-08-06 · protocol v2')">
+            <div class="grow"><div class="lbl">About this panel</div><div class="sub">Firmware build, protocol, app version</div></div>
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ================================================= 6 · detector -->
+      <section class="screen" id="s-detector">
+        <div class="pagehead">
+          <button class="back" onclick="Mock.go('settings')" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <h1 style="font-size:18px">Radar detector</h1><span class="spacer"></span>
+        </div>
+        <div class="card">
+          <div class="row" style="border:0;padding-top:2px">
+            <div class="grow"><div class="lbl" style="font-size:17px">Uniden R8W</div>
+              <div class="sub">aa:bb:cc:dd:ee:ff · firmware 1.0.9</div></div>
+            <span class="chip" style="background:oklch(0.3 0.06 150);color:var(--connected)">● linked</span>
+          </div>
+          <div class="row"><div class="grow"><div class="lbl">Direction arrows</div><div class="sub">R8W confirmed: front / rear / side enabled</div></div>
+            <span class="chip" style="background:var(--accent-soft);color:var(--accent)">capable</span></div>
+          <div class="row"><div class="grow"><div class="lbl">Quiet detector on connect</div><div class="sub">Zeroes its speaker so the panel does the talking</div></div>
+            <button class="sw on" onclick="Mock.sw(this)" role="switch" aria-checked="true" aria-label="Quiet detector"></button></div>
+        </div>
+        <div class="grouplabel">Danger zone</div>
+        <div class="card">
+          <p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Unpairing makes the panel forget this detector and scan for a new one. It'll wear its searching face until one is enrolled.</p>
+          <button class="btn danger" onclick="Mock.sheet(true)">Unpair detector…</button>
+        </div>
+      </section>
+
+    </div><!-- /screens -->
+
+    <nav class="tabbar hidden" id="tabbar">
+      <button data-tab="dash" class="on" onclick="Mock.go('dash')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/><path d="M9 14c1 .8 2 1.2 3 1.2s2-.4 3-1.2"/></svg>
+        Panel</button>
+      <button data-tab="gallery" onclick="Mock.go('gallery')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z"/></svg>
+        Screens</button>
+      <button data-tab="settings" onclick="Mock.go('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/></svg>
+        Settings</button>
+    </nav>
+
+    <div id="toast" role="status"></div>
+    <div class="sheet-back" id="sheetBack" onclick="Mock.sheet(false)"></div>
+    <div class="sheet" id="sheet">
+      <h3>Really unpair the R8W?</h3>
+      <p>The panel forgets this detector immediately and starts scanning. The first supported detector it finds becomes the new one.</p>
+      <button class="btn danger" style="margin-bottom:10px" onclick="Mock.unpair()">Yes, unpair it</button>
+      <button class="btn ghost" onclick="Mock.sheet(false)">Keep it</button>
+    </div>
+  </div><!-- /phone -->
+
+  <p class="stage-note"><strong>R8W Panel: interactive app mockup.</strong> Everything is simulated: pair a fake unit, watch a scripted drive on the dashboard, paint faces in the editor. The Flutter app will copy these screens one-for-one.</p>
+</div>
+
+<script>
+"use strict";
+/* ============================================================= art data
+   Copied verbatim from arduino/r8w_status_monitor/screen_art.h.
+   face_pairing is the planned 14th screen (re-pair window feedback). */
+const ART = {
+  greeting:       ["..........","..##..##..","..........",".#......#.","..#....#..","...####..."],
+  face_scanning:  [".##....##.",".##....##.","..........","...####...","..........",".........."],
+  face_connecting:[".#......#.","..#....#..",".#......#.","..........","....##....",".........."],
+  face_connected: ["..#....#..",".#.#..#.#.","..........","...#..#...","....##....",".........."],
+  face_backoff:   [".#......#.","..#....#..","..........","....##....","...#..#...",".........."],
+  face_pairing:   [".##....##.",".##....##.","..........","....##....","...#..#...","....##...."],
+  alert_k:        [".#..#.....","..........","..##......",".#..#.....","..##......",".12345678."],
+  alert_ka:       [".#..#.....","..........","..##......",".#..#.....","..##......",".12345678."],
+  alert_x:        [".#..#.....","..........","..##......",".#..#.....","..##......",".12345678."],
+  alert_other:    [".#..#.....","..........","..##......",".#..#.....","..##......",".12345678."],
+  alert_laser:    ["##########","##########","##########","##########","##########","##########"],
+  direction_front:[".#..#..#..","......#.#.","..##...#..",".#..#..#..","..##......",".12345678."],
+  direction_rear: [".#..#.....",".......#..","..##...#..",".#..#.#.#.","..##...#..",".12345678."],
+  direction_side: [".#..#.....","......#.#.","..##.#.#.#",".#..#.#.#.","..##......",".12345678."],
+};
+/* firmware hues (pre-boost) */
+const HUE = {
+  greeting:[255,160,42], face_scanning:[0,80,255], face_connecting:[255,170,0],
+  face_connected:[40,255,90], face_backoff:[255,40,55], face_pairing:[230,60,240],
+  alert_k:[64,36,0], alert_ka:[72,0,0], alert_x:[0,56,0], alert_other:[40,40,40],
+  alert_laser:[255,0,0], direction_front:[72,0,0], direction_rear:[72,0,0], direction_side:[72,0,0],
+};
+const META = {
+  greeting:       {name:"Boot greeting",  sub:"warm amber, fades in & out", group:"Idle & link", str:false},
+  face_scanning:  {name:"Scanning",       sub:"wide-eyed, blue",            group:"Idle & link", str:false},
+  face_connecting:{name:"Connecting",     sub:">< effort, amber",           group:"Idle & link", str:false},
+  face_connected: {name:"Connected",      sub:"green 5 s, then white, bobs",group:"Idle & link", str:false},
+  face_backoff:   {name:"Backoff / fault",sub:"sad, red",                   group:"Idle & link", str:false},
+  face_pairing:   {name:"Pairing window", sub:"singing, magenta pulse",     group:"Idle & link", str:false},
+  alert_ka:       {name:"Ka band",        sub:"red · strength row",         group:"Alerts", str:true},
+  alert_k:        {name:"K band",         sub:"amber · strength row",       group:"Alerts", str:true},
+  alert_x:        {name:"X band",         sub:"green · strength row",       group:"Alerts", str:true},
+  alert_other:    {name:"Other (MRCD…)",  sub:"gray · strength row",        group:"Alerts", str:true},
+  alert_laser:    {name:"Laser",          sub:"everything, full red",       group:"Alerts", str:true},
+  direction_front:{name:"Front",          sub:"R8 only · arrow up",         group:"Direction", str:true},
+  direction_rear: {name:"Rear",           sub:"R8 only · arrow down",       group:"Direction", str:true},
+  direction_side: {name:"Side",           sub:"R8 only · both ways",        group:"Direction", str:true},
+};
+const GROUPS = ["Idle & link","Alerts","Direction"];
+
+/* ============================================================ LED render
+   boost() ported from web/serial-panel.html — brightens firmware hues for
+   LCD visibility, same as the desktop page and WiFi panel. */
+function boost(c){const m=Math.max(c[0],c[1],c[2]);if(!m)return null;const f=Math.min(210/m,18);
+  return "rgb("+c.map(v=>Math.min(255,Math.round(v*f))).join(",")+")";}
+function makeGrid(el,px){
+  el.style.gridTemplateColumns=`repeat(10,${px}px)`;
+  el.textContent="";
+  const cells=[];
+  for(let i=0;i<60;i++){const d=document.createElement("div");d.className="px";
+    d.style.width=px+"px";d.style.height=px+"px";el.appendChild(d);cells.push(d);}
+  el._cells=cells;return cells;
+}
+function paintGrid(el,rows,hue,strength,editing){
+  const lit=boost(hue);
+  el._cells.forEach((d,i)=>{
+    const ch=rows[Math.floor(i/10)][i%10];
+    let on=ch==="#";
+    if(ch>="1"&&ch<="8")on=strength!=null&&strength>=+ch;
+    d.textContent="";d.classList.remove("digit");
+    if(on&&lit){d.style.background=lit;d.style.boxShadow=`0 0 ${Math.max(4,el._cells[0].offsetWidth*.55)}px ${lit}`;}
+    else{d.style.background="";d.style.boxShadow="";
+      if(editing&&ch>="1"&&ch<="8"){d.classList.add("digit");d.textContent=ch;}}
+  });
+}
+
+/* ================================================================ shell */
+const $=id=>document.getElementById(id);
+const Mock={
+  paired:false, mode:"normal",
+  go(name){
+    document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==="s-"+name));
+    const tab={dash:"dash",gallery:"gallery",settings:"settings",editor:"gallery",detector:"settings"}[name];
+    document.querySelectorAll(".tabbar button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
+    $("tabbar").classList.toggle("hidden",name==="scan");
+  },
+  jump(name){ // review shortcuts skip the pairing gate
+    if(name!=="scan"&&!this.paired)this.finishPair(true);
+    if(name==="editor")Editor.open("face_connected");
+    this.go(name);
+  },
+  toast(msg,bad){const t=$("toast");t.textContent=msg;t.className=bad?"show bad":"show";
+    clearTimeout(this._tt);this._tt=setTimeout(()=>t.className="",2300);},
+  banner(on,text){if(text)$("bannerText").textContent=text;$("banner").classList.toggle("show",on);},
+  sw(el){const on=el.classList.toggle("on");el.setAttribute("aria-checked",on);},
+  sheet(on){$("sheetBack").classList.toggle("show",on);$("sheet").classList.toggle("show",on);},
+
+  /* ---- scan flow */
+  startScan(){
+    $("scanCta").innerHTML='<div style="text-align:center;color:var(--muted);font-weight:700">Scanning…</div>';
+    $("scanTitle").textContent="Looking around…";
+    $("scanSub").textContent="Just powered on? Perfect. Your panel should pop up in a second.";
+    setTimeout(()=>{
+      $("scanList").style.display="block";
+      $("scanList").innerHTML="";
+      const mk=(name,sub,bars,other)=>{
+        const b=document.createElement("button");b.className="dev"+(other?" other":"");
+        b.innerHTML=`<div class="rssi" aria-hidden="true">${[6,10,14,18].map((h,i)=>`<i style="height:${h}px" class="${i<bars?"on":""}"></i>`).join("")}</div>
+          <div class="grow"><div class="lbl">${name}</div><div class="sub">${sub}</div></div>`;
+        if(!other)b.onclick=()=>Mock.pairFlow(b);
+        else{b.disabled=true}
+        return b;
+      };
+      $("scanList").append(
+        mk("R8W Monitor","your panel · strong signal",4,false),
+        mk("LE-Soundbar","not a panel",2,true),
+        mk("(unnamed device)","not a panel",1,true),
+      );
+      $("scanCta").innerHTML="";
+    },900);
+  },
+  pairFlow(btn){
+    btn.querySelector(".sub").textContent="connecting…";
+    setTimeout(()=>{btn.querySelector(".sub").textContent="pairing — check the system prompt";},700);
+    setTimeout(()=>{this.finishPair(false);},1700);
+  },
+  finishPair(silent){
+    this.paired=true;
+    if(!silent)this.toast("Paired! This phone owns the panel now");
+    this.go("dash");
+    Sim.start();
+  },
+
+  /* ---- dashboard + settings shared state */
+  setMode(m,segBtn){
+    this.mode=m;
+    document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.textContent.toLowerCase()===m));
+    document.querySelectorAll("#setModeCards .modecard").forEach(c=>c.classList.toggle("on",c.dataset.mode===m));
+    this.toast(m==="silent"?"Silent: dark until something matters":"Normal: faces are back");
+    Sim.repaint();
+  },
+  bright(v){
+    $("brightOut").textContent=v+" / 255 · "+(v<30?"parking-garage friendly":v<120?"daylight cabin":"full sunshine");
+    const mini=$("brightMini");
+    const f=0.25+0.75*(v/255);
+    paintGrid(mini,ART.face_connected,[40*f+10,255*f,90*f+10],null,false);
+  },
+  kms(v){$("kOut").innerHTML=(v===0?"off":v+"&nbsp;ms");},
+  unpair(){
+    this.sheet(false);this.go("dash");
+    Sim.detectorLost();
+  },
+};
+
+/* =============================================================== editor */
+const PALETTE=[[255,60,60],[255,170,0],[255,220,60],[60,220,110],[60,170,255],[160,90,255],[230,60,240],[235,235,235]];
+const Editor={
+  id:"face_connected", rows:[], hue:[40,255,90], tool:"lit", digit:5,
+  undoStack:[], redoStack:[], strengthVal:5, liveOn:false, _stroke:false,
+
+  open(id){
+    this.id=id;this.rows=ART[id].map(r=>r);this.hue=HUE[id].slice();
+    this.undoStack=[];this.redoStack=[];this.updateUndoUi();
+    $("edTitle").textContent=META[id].name;
+    $("edSub").textContent=META[id].sub;
+    const hasStr=META[id].str;
+    $("edStrengthRow").style.display=hasStr?"flex":"none";
+    document.querySelector('[data-tool="digit"]').style.display=hasStr?"flex":"none";
+    $("digits").classList.toggle("disabled",!hasStr);
+    $("edHint").textContent=hasStr?"tip: drag to paint · digits light when strength reaches them"
+      :"tip: drag to paint · strength cells only live on alert screens";
+    if(!hasStr&&this.tool==="digit")this.tool="lit";
+    this.renderTools();this.renderColors();this.repaint();
+    Mock.go("editor");
+  },
+  repaint(){
+    paintGrid($("edPreview"),this.rows,this.hue,META[this.id].str?this.strengthVal:null,false);
+    paintGrid($("edGrid"),this.rows,this.hue,9,true); // grid: all digits shown as digits, # lit
+  },
+  strength(v){this.strengthVal=v;$("edStrengthOut").textContent=v;
+    paintGrid($("edPreview"),this.rows,this.hue,v,false);},
+  tool(t){this.tool=t;this.renderTools();},
+  renderTools(){
+    document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("on",b.dataset.tool===this.tool));
+    $("toolLitIc").style.background=boost(this.hue)||"#fff";
+    $("toolDigitIc").textContent=this.digit;
+  },
+  renderColors(){
+    const wrap=$("edColors");
+    wrap.querySelectorAll(".swatch").forEach(s=>s.remove());
+    PALETTE.forEach(c=>{
+      const b=document.createElement("button");b.className="swatch";
+      b.style.background=boost(c);b.setAttribute("aria-label","color");
+      if(c.join()===this.hue.join())b.classList.add("on");
+      b.onclick=()=>{this.push();this.hue=c.slice();this.renderColors();this.renderTools();this.repaint();
+        if(this.liveOn)this.stream();};
+      wrap.appendChild(b);
+    });
+    const dg=$("digits");dg.innerHTML="";
+    for(let d=1;d<=8;d++){const b=document.createElement("button");b.textContent=d;
+      if(d===this.digit)b.classList.add("on");
+      b.onclick=()=>{this.digit=d;this.tool="digit";this.renderColors();this.renderTools();};
+      dg.appendChild(b);}
+  },
+  stamp(i){
+    const r=Math.floor(i/10),c=i%10,row=this.rows[r];
+    let ch=this.tool==="off"?".":this.tool==="lit"?"#":String(this.digit);
+    if(!this._stroke&&this.tool==="lit"&&row[c]==="#")ch="."; // tap-toggle for Lit
+    if(row[c]===ch)return;
+    this.rows[r]=row.slice(0,c)+ch+row.slice(c+1);
+    this.repaint();
+    if(this.liveOn)this.stream();
+  },
+  cellAt(ev){
+    const g=$("edGrid"),rect=g.getBoundingClientRect();
+    const pad=8,gap=2,cw=g._cells[0].offsetWidth+gap;
+    const x=Math.floor((ev.clientX-rect.left-pad)/cw),y=Math.floor((ev.clientY-rect.top-pad)/cw);
+    return(x>=0&&x<10&&y>=0&&y<6)?y*10+x:-1;
+  },
+  push(){this.undoStack.push({rows:this.rows.slice(),hue:this.hue.slice()});
+    if(this.undoStack.length>100)this.undoStack.shift();
+    this.redoStack=[];this.updateUndoUi();},
+  undo(){const s=this.undoStack.pop();if(!s)return;
+    this.redoStack.push({rows:this.rows.slice(),hue:this.hue.slice()});
+    this.rows=s.rows;this.hue=s.hue;this.renderColors();this.renderTools();this.repaint();this.updateUndoUi();},
+  redo(){const s=this.redoStack.pop();if(!s)return;
+    this.undoStack.push({rows:this.rows.slice(),hue:this.hue.slice()});
+    this.rows=s.rows;this.hue=s.hue;this.renderColors();this.renderTools();this.repaint();this.updateUndoUi();},
+  updateUndoUi(){$("edUndo").disabled=!this.undoStack.length;$("edRedo").disabled=!this.redoStack.length;},
+  live(el){this.liveOn=!this.liveOn;el.classList.toggle("on",this.liveOn);el.setAttribute("aria-checked",this.liveOn);
+    Mock.toast(this.liveOn?"Streaming to the panel. Paint away":"Panel back to its own business");},
+  stream(){/* mock: r8w:screen-preview= line, debounced 300 ms in the real app */},
+  save(){
+    Mock.toast("Saving…");
+    setTimeout(()=>{ART[this.id]=this.rows.slice();HUE[this.id]=this.hue.slice();
+      Gallery.build();Mock.toast("Saved. It survives reboots now");},600);
+  },
+  revert(){this.push();this.rows=ART[this.id].map(r=>r);this.hue=HUE[this.id].slice();
+    this.renderColors();this.renderTools();this.repaint();Mock.toast("Back to what the panel has");},
+};
+/* paint gestures */
+(function(){
+  const g=$("edGrid");
+  let down=false,lp=null;
+  g.addEventListener("pointerdown",ev=>{
+    down=true;Editor._stroke=false;Editor.push();
+    g.setPointerCapture(ev.pointerId);
+    const i=Editor.cellAt(ev);
+    lp=setTimeout(()=>{ // long-press eyedropper
+      if(i>=0){const ch=Editor.rows[Math.floor(i/10)][i%10];
+        if(ch===".")Editor.tool("off");
+        else if(ch==="#")Editor.tool("lit");
+        else{Editor.digit=+ch;Editor.tool("digit");Editor.renderColors();}
+        Mock.toast("Picked up: "+(ch==="."?"Off":ch==="#"?"Lit":"Strength "+ch));
+        down=false;}
+    },550);
+    if(i>=0)Editor.stamp(i);
+  });
+  g.addEventListener("pointermove",ev=>{
+    if(!down)return;
+    clearTimeout(lp);Editor._stroke=true;
+    const i=Editor.cellAt(ev);if(i>=0)Editor.stamp(i);
+  });
+  const up=()=>{down=false;clearTimeout(lp);};
+  g.addEventListener("pointerup",up);g.addEventListener("pointercancel",up);
+})();
+
+/* ============================================================== gallery */
+const Gallery={
+  edited:new Set(),
+  build(){
+    const wrap=$("galleryGroups");wrap.textContent="";
+    GROUPS.forEach(gr=>{
+      const h=document.createElement("div");h.className="grouplabel";h.textContent=gr;wrap.appendChild(h);
+      const tiles=document.createElement("div");tiles.className="tiles";wrap.appendChild(tiles);
+      Object.keys(META).filter(id=>META[id].group===gr).forEach(id=>{
+        const b=document.createElement("button");b.className="tilebtn";
+        const led=document.createElement("div");led.className="led";
+        b.appendChild(led);
+        b.insertAdjacentHTML("beforeend",`<div class="cap">${META[id].name}</div><div class="sub">${META[id].sub}</div>`);
+        if(this.edited.has(id))b.insertAdjacentHTML("beforeend",'<div class="badge">edited</div>');
+        b.onclick=()=>Editor.open(id);
+        tiles.appendChild(b);
+        makeGrid(led,10);
+        paintGrid(led,ART[id],HUE[id],META[id].str?(id==="alert_laser"?8:5):null,false);
+      });
+    });
+  },
+};
+
+/* ============================================== dashboard simulation
+   Mirrors the mock peripheral's scripted drive: idle → K appears (held
+   500 ms) → detector auto-mutes it → double Ka, front, blip → clear. */
+const Sim={
+  running:false, t:0, bob:false, phase:"idle", strength:0,
+  logItems:[],
+  start(){
+    if(this.running)return;this.running=true;
+    makeGrid($("mirror"),26);
+    this.log("Connected to the panel");
+    this.log("Panel linked to Uniden R8W");
+    setInterval(()=>{this.tick();},716); // half the firmware bob period
+    this.repaint();
+  },
+  tick(){
+    this.t++;this.bob=!this.bob;
+    const s=this.t%46;
+    if(s===6){this.phase="k-hold";this.log("K band sniffed, holding for the mute call…");}
+    else if(s===8){this.phase="k";this.strength=3;this.blip("k");this.log("K band confirmed · strength 3");}
+    else if(s===11){this.strength=5;}
+    else if(s===14){this.phase="idle";this.log("Detector muted the K, so it stays hidden");}
+    else if(s===20){this.phase="ka";this.strength=7;this.blip("ka");this.log("New Ka! · front · strength 7");}
+    else if(s===27){this.strength=4;}
+    else if(s===31){this.phase="idle";this.log("All clear. Back to the happy face");}
+    this.repaint();
+  },
+  blip(band){
+    const m=$("mirror");if(!m._cells)return;
+    const color=band==="ka"?"rgb(255,0,0)":"rgb(255,144,0)";
+    const rows=band==="ka"?3:1;
+    m._cells.forEach((d,i)=>{if(Math.floor(i/10)<rows){d.style.background=color;d.style.boxShadow="0 0 16px "+color;}});
+    setTimeout(()=>this.repaint(),160); // 80 ms on-device; stretched to be visible
+  },
+  repaint(){
+    const m=$("mirror");if(!m._cells)return;
+    let rows,hue,str=null,cap,al;
+    if(this.phase==="k"){rows=ART.alert_k;hue=HUE.alert_k;str=this.strength;cap="K band · strength "+str;
+      al={band:"K",c:"var(--k)",t:"K band",s:"Detector says unmuted, so it shows",dir:null};}
+    else if(this.phase==="ka"){rows=ART.direction_front;hue=HUE.alert_ka;str=this.strength;cap="Ka · front · strength "+str;
+      al={band:"Ka",c:"var(--ka)",t:"Ka band — front",s:"Strongest alert owns the whole panel",dir:"▲ front"};}
+    else{
+      if(Mock.mode==="silent"){rows=["..........","..........","..........","..........","..........",".........."];cap="silent · every pixel off";}
+      else{rows=ART.face_connected.map(r=>r);
+        if(this.bob&&!matchMedia("(prefers-reduced-motion: reduce)").matches){rows.pop();rows.unshift("..........");}
+        cap="idle · connected face"+(Mock.mode==="normal"?" (bobbing)":"");}
+      hue=this.t<7?HUE.face_connected:[235,235,235];
+      al={band:"—",c:"var(--muted)",t:"All clear",s:"Watching quietly. The panel wears its idle face.",dir:null};
+    }
+    paintGrid(m,rows,hue,str,false);
+    $("mirrorCap").textContent=cap;
+    /* alert card */
+    $("alBand").textContent=al.band;
+    $("alBand").style.color=al.c;
+    $("alBand").style.background=al.band==="—"?"oklch(0.3 0.02 315)":"oklch(0.28 0.04 30)";
+    $("alTitle").textContent=al.t;$("alSub").textContent=al.s;
+    $("alDir").style.display=al.dir?"":"none";if(al.dir)$("alDir").textContent=al.dir;
+    $("alertCard").classList.toggle("idle",!str);
+    const seg=$("alMeter");seg.innerHTML="";
+    for(let i=1;i<=8;i++){const d=document.createElement("i");
+      if(str&&i<=str){d.style.background=boost(hue);d.style.opacity="0.9";}
+      seg.appendChild(d);}
+  },
+  log(msg){
+    const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0");
+    this.logItems.unshift({t:hh+":"+mm,m:msg});
+    this.logItems=this.logItems.slice(0,6);
+    $("log").innerHTML=this.logItems.map(l=>`<div class="logline"><time>${l.t}</time><span>${l.m}</span></div>`).join("");
+  },
+  detectorLost(){
+    this.phase="idle";
+    this.log("Detector unpaired. Scanning for a new one");
+    Mock.toast("Unpaired. The panel is looking for a detector");
+    $("linkChip").textContent="● Scanning";
+    $("linkChip").style.color="var(--scanning)";
+    $("linkChip").style.background="oklch(0.28 0.05 255)";
+    const m=$("mirror");
+    paintGrid(m,ART.face_scanning,HUE.face_scanning,null,false);
+    $("mirrorCap").textContent="scanning face — looking for a detector";
+    setTimeout(()=>{
+      this.log("Found the Uniden R8W: enrolled and linked");
+      Mock.toast("Found the R8W. Linked again");
+      $("linkChip").textContent="● Connected";
+      $("linkChip").style.color="var(--connected)";
+      $("linkChip").style.background="oklch(0.3 0.06 150)";
+      this.repaint();
+    },5200);
+  },
+};
+
+/* ================================================================= boot */
+(function(){
+  /* clock */
+  const now=new Date();
+  $("clock").textContent=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+  /* scan hero face — pairing face pulsing */
+  const hero=$("scanFace");makeGrid(hero,Math.min(20,Math.floor((Math.min(390,innerWidth)*0.5)/10)));
+  let ph=0;
+  paintGrid(hero,ART.face_pairing,HUE.face_pairing,null,false);
+  setInterval(()=>{ph=(ph+1)%2;
+    const f=ph?1:0.45;
+    paintGrid(hero,ART.face_pairing,HUE.face_pairing.map(v=>v*f),null,false);
+  },800);
+  /* editor grids */
+  makeGrid($("edPreview"),16);
+  makeGrid($("edGrid"),30);
+  /* settings minis */
+  document.querySelectorAll("[data-mini]").forEach(el=>{
+    makeGrid(el,parseInt(getComputedStyle(el).getPropertyValue("--px"))||9);
+    const kind=el.dataset.mini;
+    if(kind==="silent"){const rows=["..........","..........","..........","..........","..........",".........."];
+      paintGrid(el,rows,[0,0,0],null,false);
+      /* one dim corner pixel, scanning hue, matches firmware silent mode */
+      el._cells[9].style.background="rgb(60,120,255)";el._cells[9].style.boxShadow="0 0 6px rgb(60,120,255)";}
+    else paintGrid(el,ART[kind],HUE[kind],null,false);
+  });
+  /* faces settings rows */
+  const faces=[["face_scanning","Scanning","blue"],["face_connecting","Connecting","amber"],
+               ["face_connected","Connected","green → white"],["face_backoff","Backoff","red"]];
+  $("faceRows").innerHTML=faces.map(([id,n,c],i)=>`
+    <div class="row" style="${i?"":"border:0"}">
+      <div class="led" data-facemini="${id}" style="--px:6px"></div>
+      <div class="grow"><div class="lbl">${n}</div><div class="sub">${c}</div></div>
+      <button class="swatch" style="background:${boost(HUE[id])}" aria-label="${n} color" onclick="Mock.toast('Color picker opens here')"></button>
+    </div>`).join("");
+  document.querySelectorAll("[data-facemini]").forEach(el=>{
+    makeGrid(el,6);paintGrid(el,ART[el.dataset.facemini],HUE[el.dataset.facemini],null,false);
+  });
+  /* bands settings rows */
+  const bands=[["Ka","alert_ka",true],["K","alert_k",true],["X","alert_x",true],["Laser","alert_laser","locked"],["Other","alert_other",true]];
+  $("bandRows").innerHTML=bands.map(([n,id,sw],i)=>`
+    <div class="row" style="${i?"":"border:0"}">
+      <span class="chip bandchip" style="background:oklch(0.28 0.03 30);color:${boost(HUE[id])}">${n}</span>
+      <div class="grow"><div class="lbl">${n==="Laser"?"Laser (always shows)":n+" band"}</div>
+        ${n==="Laser"?'<div class="sub">Safety rule: can\'t be hidden</div>':""}</div>
+      <button class="swatch" style="background:${boost(HUE[id])}" aria-label="${n} color" onclick="Mock.toast('Color picker opens here')"></button>
+      <button class="sw ${sw?"on":""} ${sw==="locked"?"locked":""}" role="switch" aria-checked="true"
+        ${sw==="locked"?'onclick="Mock.toast(\'Laser always displays (safety rule)\',true)"':'onclick="Mock.sw(this)"'}
+        aria-label="${n} shown"></button>
+    </div>`).join("");
+  /* brightness mini */
+  Mock.bright(12);
+  Gallery.build();
+  Mock.go("scan");
+  /* deep links for review: app-mockup.html#dash, #gallery, #editor, #settings, #detector */
+  const h=location.hash.slice(1);
+  if(["dash","gallery","editor","settings","detector"].includes(h))Mock.jump(h);
+})();
+</script>
+</body>
+</html>
