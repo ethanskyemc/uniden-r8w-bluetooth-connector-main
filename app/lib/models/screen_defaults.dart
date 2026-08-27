@@ -1,9 +1,6 @@
 /// Dart mirror of the firmware's compiled screen art
-/// (arduino/r8w_status_monitor/screen_art.h) — the "Reset to default"
-/// source in the editor. Keep the two files in step when either changes.
-///
-/// Editing hint carried over from the firmware: the connected face bobs one
-/// row down and back, so its bottom row should stay empty or it clips.
+/// (arduino/r8w_status_monitor/screen_art.h). The simulator still answers
+/// `panel?` with these frames; keep the two files in step.
 library;
 
 import 'models.dart';

@@ -163,9 +163,13 @@ class OsmOfflineStore {
   OsmOfflineStore(
     this.dir, {
     OsmHttpGet? get,
-    this.pauseBetweenTiles = const Duration(milliseconds: 800),
+    this.pauseBetweenTiles = const Duration(seconds: 2),
+    this.maxAttempts = 5,
   }) : get = get ??
-            ((uri) => osmHttpGet(uri, timeout: const Duration(seconds: 95)));
+            ((uri) => osmHttpGet(uri,
+                timeout: const Duration(seconds: 70), maxAttempts: 1));
+
+  final int maxAttempts;
 
   File _tileFile(OsmTileId id) => File('${dir.path}/t_${id.key}.json');
   File get _indexFile => File('${dir.path}/index.json');
@@ -280,26 +284,45 @@ class OsmOfflineStore {
       if (isCancelled?.call() == true) return;
       onProgress?.call(OsmDownloadProgress(
           done, tiles.length, '${region.name} ${done + 1}/${tiles.length}'));
-      final mph = GeoFix(tile.south + kOsmTileDeg / 2, tile.west + kOsmTileDeg / 2)
-          .isNorthAmerica;
-      final body = await get(
-          overpassBboxUri(tile.south, tile.west, tile.north, tile.east));
-      final parsed = cachedWaysFromOverpass(body, mphRegion: mph);
+      final existing = await _tileFile(tile).exists();
+      if (existing) {
+        ways += (await _readTile(tile)).length;
+        done++;
+        continue;
+      }
+      final mph =
+          GeoFix(tile.south + kOsmTileDeg / 2, tile.west + kOsmTileDeg / 2)
+              .isNorthAmerica;
+      final parsed = await _loadWaysForBbox(
+        south: tile.south,
+        west: tile.west,
+        north: tile.north,
+        east: tile.east,
+        mph: mph,
+        depth: 0,
+        fetch: (uri, note) async {
+          if (isCancelled?.call() == true) {
+            throw StateError('cancelled');
+          }
+          onProgress?.call(OsmDownloadProgress(
+            done,
+            tiles.length,
+            note == null
+                ? '${region.name} ${done + 1}/${tiles.length}'
+                : '${region.name} ${done + 1}/${tiles.length} · $note',
+          ));
+          return _fetchBody(uri, onWaiting: (wait) {
+            onProgress?.call(OsmDownloadProgress(
+              done,
+              tiles.length,
+              '${region.name} ${done + 1}/${tiles.length} · $wait',
+            ));
+          });
+        },
+      );
+      if (isCancelled?.call() == true) return;
       ways += parsed.length;
-      await _tileFile(tile).writeAsString(jsonEncode({
-        'v': 1,
-        'ways': [
-          for (final w in parsed)
-            {
-              'n': w.name,
-              'l': w.limit,
-              'm': w.mph ? 1 : 0,
-              'g': [
-                for (final p in w.points) ...[p.latitude, p.longitude],
-              ],
-            },
-        ],
-      }));
+      await _writeTile(tile, parsed);
       done++;
       if (done < tiles.length && pauseBetweenTiles > Duration.zero) {
         await Future<void>.delayed(pauseBetweenTiles);
@@ -311,6 +334,97 @@ class OsmOfflineStore {
     updatedAt = DateTime.now();
     await _writeIndex();
     onProgress?.call(OsmDownloadProgress(done, tiles.length, statusLine));
+  }
+
+  Future<void> _writeTile(OsmTileId tile, List<OsmCachedWay> parsed) async {
+    await _tileFile(tile).writeAsString(jsonEncode({
+      'v': 1,
+      'ways': [
+        for (final w in parsed)
+          {
+            'n': w.name,
+            'l': w.limit,
+            'm': w.mph ? 1 : 0,
+            'g': [
+              for (final p in w.points) ...[p.latitude, p.longitude],
+            ],
+          },
+      ],
+    }));
+  }
+
+  Duration _retryWait(int attempt) {
+    if (pauseBetweenTiles == Duration.zero) return Duration.zero;
+    const sec = [4, 10, 20, 35];
+    return Duration(seconds: sec[attempt.clamp(0, sec.length - 1)]);
+  }
+
+  Future<String> _fetchBody(
+    Uri uri, {
+    void Function(String message)? onWaiting,
+  }) async {
+    Object? last;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      final host = kOverpassHosts[attempt % kOverpassHosts.length];
+      try {
+        final body = await get(overpassUriOnHost(uri, host));
+        ensureOverpassOk(body);
+        return body;
+      } catch (error) {
+        last = error;
+        if (attempt + 1 >= maxAttempts || !overpassErrorRetryable(error)) {
+          rethrow;
+        }
+        final wait = _retryWait(attempt);
+        onWaiting?.call(
+            'Overpass busy, retry ${attempt + 2}/$maxAttempts in ${wait.inSeconds}s');
+        if (wait > Duration.zero) await Future<void>.delayed(wait);
+      }
+    }
+    throw last!;
+  }
+
+  Future<List<OsmCachedWay>> _loadWaysForBbox({
+    required double south,
+    required double west,
+    required double north,
+    required double east,
+    required bool mph,
+    required int depth,
+    required Future<String> Function(Uri uri, String? note) fetch,
+  }) async {
+    try {
+      final body = await fetch(
+          overpassBboxUri(south, west, north, east),
+          depth == 0 ? null : 'splitting dense tile');
+      return cachedWaysFromOverpass(body, mphRegion: mph);
+    } catch (error) {
+      if (depth >= 2 || !overpassShouldSplit(error)) rethrow;
+      final midLat = (south + north) / 2;
+      final midLon = (west + east) / 2;
+      final boxes = <List<double>>[
+        [south, west, midLat, midLon],
+        [south, midLon, midLat, east],
+        [midLat, west, north, midLon],
+        [midLat, midLon, north, east],
+      ];
+      final parts = <OsmCachedWay>[];
+      for (final b in boxes) {
+        if (pauseBetweenTiles > Duration.zero) {
+          await Future<void>.delayed(pauseBetweenTiles);
+        }
+        parts.addAll(await _loadWaysForBbox(
+          south: b[0],
+          west: b[1],
+          north: b[2],
+          east: b[3],
+          mph: mph,
+          depth: depth + 1,
+          fetch: fetch,
+        ));
+      }
+      return parts;
+    }
   }
 
   Future<void> clear() async {

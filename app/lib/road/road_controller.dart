@@ -299,8 +299,12 @@ class RoadController extends ChangeNotifier {
       downloadLabel = cache.statusLine;
       unawaited(_tick());
     } catch (error) {
-      lastError = error.toString();
-      downloadLabel = "Download failed. Overpass may be busy — try again.";
+      if (_downloadCancel || _disposed) {
+        downloadLabel = cache.statusLine;
+      } else {
+        lastError = error.toString();
+        downloadLabel = friendlyOverpassError(error);
+      }
     } finally {
       downloading = false;
       _notify();

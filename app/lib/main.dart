@@ -7,7 +7,6 @@ import 'state/session.dart';
 import 'waze/waze_controller.dart';
 import 'theme.dart';
 import 'ui/dashboard_page.dart';
-import 'ui/gallery_page.dart';
 import 'ui/scan_page.dart';
 import 'ui/settings_page.dart';
 
@@ -63,7 +62,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     return Scaffold(
       body: IndexedStack(
         index: _tab,
-        children: const [DashboardPage(), GalleryPage(), SettingsPage()],
+        children: const [DashboardPage(), SettingsPage()],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -71,9 +70,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         backgroundColor: R8wColors.surface,
         indicatorColor: R8wColors.accent.withValues(alpha: 0.25),
         destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.sentiment_satisfied_alt), label: 'Panel'),
-          NavigationDestination(icon: Icon(Icons.grid_on), label: 'Screens'),
+          NavigationDestination(icon: Icon(Icons.monitor), label: 'Panel'),
           NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
         ],
       ),

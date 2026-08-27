@@ -46,7 +46,6 @@ class Session extends ChangeNotifier {
   SessionPhase phase = SessionPhase.idle;
   bool busy = false; // "unit busy…" banner
   PanelConfig? config;
-  PanelState? panel;
   DeviceInfo? deviceInfo;
 
   /// The unit's verdict from the handshake's clock relay (null when the
@@ -130,9 +129,8 @@ class Session extends ChangeNotifier {
     }
     _setPhase(SessionPhase.syncing);
     config = await c.fetchConfig();
-    panel = await c.fetchPanel();
     deviceInfo = await c.info();
-    if (config == null || panel == null) {
+    if (config == null) {
       await _abandon();
       return false;
     }
@@ -216,13 +214,6 @@ class Session extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> refreshPanel() async {
-    final c = client;
-    if (c == null) return;
-    panel = await c.fetchPanel();
-    _notify();
-  }
-
   Future<void> stop() async {
     for (final s in _eventSubscriptions) {
       await s.cancel();
@@ -233,7 +224,6 @@ class Session extends ChangeNotifier {
     client = null;
     transport = null;
     config = null;
-    panel = null;
     deviceInfo = null;
     clockAck = null;
     phase = SessionPhase.idle;

@@ -165,7 +165,8 @@ to Highway Radar; official WzSabre is the plugin this app talks to.
 Overpass is used when the phone is online. Under **Posted speed limit**,
 **Download Los Angeles** (or **This area**) pulls highway `maxspeed` + geometry
 into app storage so the HUD plate still updates in a canyon with no cell.
-GPS remains on the Pixel. The board's microSD slot is for a later onboard
+GPS remains on the Pixel. If Overpass rate-limits mid-download, tap again —
+finished tiles are kept. The board's microSD slot is for a later onboard
 map; it is not used yet.
 
 ## Testing without hardware

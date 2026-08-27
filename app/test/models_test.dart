@@ -36,7 +36,7 @@ void main() {
         '"laser":"FF0000","other":"282828"},'
         '"faces":{"scanning":"0000FF","connecting":"FFAA00",'
         '"connected_new":"00FF00","connected":"FFFFFF",'
-        '"backoff":"FF0000"},"radar":"28DC5A"}';
+        '"backoff":"FF0000"},"radar":"28DC5A","radar_style":"ping"}';
     final config =
         PanelConfig.fromJson(jsonDecode(doc) as Map<String, dynamic>);
     expect(config.faceLevel, 12);
@@ -44,6 +44,7 @@ void main() {
     expect(config.colors[Band.k], const Rgb(0x40, 0x24, 0x00));
     expect(config.faces[FaceKey.connectedNew], const Rgb(0, 0xFF, 0));
     expect(config.radar, const Rgb(0x28, 0xDC, 0x5A));
+    expect(config.radarStyle, RadarStyle.ping);
     expect(config.bands[Band.x], true);
     expect(config.diff(config), isEmpty);
   });
@@ -61,12 +62,14 @@ void main() {
     final base =
         PanelConfig.fromJson(jsonDecode(doc) as Map<String, dynamic>);
     expect(base.radar, const Rgb(0x28, 0xDC, 0x5A));
+    expect(base.radarStyle, RadarStyle.ping);
     final next = base.copyWith(
       faceLevel: 64,
       kConfirmMs: 800,
       bands: {...base.bands, Band.x: false},
       colors: {...base.colors, Band.ka: const Rgb(0xFF, 0x20, 0x00)},
       radar: const Rgb(0xFF, 0x00, 0xAA),
+      radarStyle: RadarStyle.arcs,
     );
     expect(next.diff(base), [
       'face_level=64',
@@ -74,6 +77,7 @@ void main() {
       'band_x=off',
       'color_ka=FF2000',
       'color_radar=FF00AA',
+      'radar_style=arcs',
     ]);
   });
 

@@ -52,6 +52,8 @@ struct HudFrame {
     HudRgb band_colors[5]{};
     HudRgb face_colors[5]{};
     HudRgb radar_color{};
+    std::uint8_t radar_style = 0;  // 0 ping, 1 rainbow arcs, 2 rainbow flow
+    bool phone_connected = false;
 };
 
 // false = panel did not come up; the rest of the firmware still runs.

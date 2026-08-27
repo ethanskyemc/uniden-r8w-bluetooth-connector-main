@@ -42,9 +42,12 @@ void main() {
     expect((await client.ping())?['proto'], 2);
     final config = await client.fetchConfig();
     expect(config?.faceLevel, 12);
-    expect(await client.setValues(['face_level=64', 'band_x=off']), isEmpty);
+    expect(config?.radarStyle, RadarStyle.ping);
+    expect(await client.setValues(['face_level=64', 'band_x=off', 'radar_style=arcs']),
+        isEmpty);
     expect(transport.state.faceLevel, 64);
     expect(transport.state.bands[Band.x], false);
+    expect(transport.state.radarStyle, RadarStyle.arcs);
     expect(await client.setValues(['face_level=999']), ['face_level']);
     expect(await client.setMode('silent'), true);
     expect(transport.state.mode, 'silent');

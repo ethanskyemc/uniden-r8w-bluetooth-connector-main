@@ -43,6 +43,12 @@ constexpr std::uint8_t kCfgEnableK = 0x02;
 constexpr std::uint8_t kCfgEnableKa = 0x04;
 constexpr std::uint8_t kCfgEnableOther = 0x08;
 
+enum : std::uint8_t {
+    kCfgRadarPing = 0,
+    kCfgRadarArcs = 1,
+    kCfgRadarFlow = 2,
+};
+
 struct MonitorConfig {
     std::uint16_t bob_ms;         // connected-face bob period; <2 disables
     std::uint16_t green_ms;       // fresh-link green window
@@ -67,7 +73,10 @@ struct MonitorConfig {
     // ConfigRecord.reserved2 (always written 0), so v1 blobs still checksum
     // and load: all-zero is treated as the default green.
     std::uint8_t radar_color[3];
-    std::uint8_t reserved_cfg;  // keeps the struct 2-byte aligned at 48
+    // Idle animation: 0 ping (classic PPI), 1 rainbow sweep arcs, 2 rainbow
+    // flow bar. Occupies the old reserved_cfg byte (always 0 in v1 blobs),
+    // so existing checksums still load as ping.
+    std::uint8_t radar_style;
 };
 static_assert(sizeof(MonitorConfig) == 48, "packed layout is the NVS blob");
 

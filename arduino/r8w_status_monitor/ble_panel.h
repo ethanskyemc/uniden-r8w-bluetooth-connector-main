@@ -23,3 +23,5 @@
 
 void ble_panel_setup();
 void ble_panel_loop();
+// True once the companion phone has paired and passed the owner check.
+bool ble_panel_phone_connected();

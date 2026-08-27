@@ -24,7 +24,8 @@ class RoadOfflineActions extends StatelessWidget {
             cache?.statusLine ??
                 'Download Los Angeles (or the area around you) so the '
                     'speed-limit plate keeps working without cell data. '
-                    'GPS still comes from this phone.',
+                    'GPS still comes from this phone. If Overpass stops, tap '
+                    'again — finished tiles are kept.',
             style: const TextStyle(color: R8wColors.faint, fontSize: 12),
           ),
           if (road.downloading) ...[

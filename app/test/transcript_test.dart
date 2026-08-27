@@ -68,6 +68,7 @@ void main() {
     final config = PanelConfig.fromJson(byKey['config']!.first);
     expect(config.faceLevel, greaterThan(0));
     expect(config.nightPct, inInclusiveRange(1, 100));
+    expect(config.radarStyle, isA<RadarStyle>());
     // The clock acks carry the unit's day/night verdict.
     for (final ack in byKey['clock-ack']!) {
       final clock = ClockAck.fromJson(ack);

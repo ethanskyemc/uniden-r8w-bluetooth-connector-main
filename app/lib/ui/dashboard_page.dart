@@ -1,19 +1,18 @@
-/// The live dashboard: a mirror of what the panel shows right now (same
-/// arbitration rules as the firmware), the current alert with its strength
-/// meter, a mode quick-toggle, and the activity feed.
+/// The live dashboard: a landscape HUD preview of what the AMOLED shows,
+/// the current alert, a mode quick-toggle, and the activity feed.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/models.dart';
-import '../models/screen_defaults.dart';
+import '../road/osm_speed.dart';
 import '../road/road_controller.dart';
 import '../state/config_controller.dart';
 import '../state/session.dart';
 import '../theme.dart';
 import '../waze/waze_controller.dart';
-import 'widgets/led_grid.dart';
+import 'widgets/hud_preview.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -26,12 +25,8 @@ class DashboardPage extends ConsumerWidget {
     final road = ref.watch(roadProvider);
     final dashboard = session.dashboard;
     final config = session.config;
-    final panel = session.panel;
 
-    // session.dashboard.alerts already holds only the visible alerts.
     final displayed = AlertsEvent(dashboard.alerts).displayed;
-    final (rows, color, strength, caption) =
-        _mirror(dashboard, displayed, config, panel);
 
     return Scaffold(
       appBar: AppBar(
@@ -40,7 +35,8 @@ class DashboardPage extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: Chip(
-              avatar: Icon(Icons.circle, size: 10, color: _linkColor(dashboard.link)),
+              avatar:
+                  Icon(Icons.circle, size: 10, color: _linkColor(dashboard.link)),
               label: Text(dashboard.link.name),
               backgroundColor: R8wColors.surface2,
               side: BorderSide.none,
@@ -51,25 +47,35 @@ class DashboardPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
-          if (session.busy)
-            const _BusyBanner(),
+          if (session.busy) const _BusyBanner(),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 children: [
-                  Center(
-                    child: LedGrid(
-                      rows: rows,
-                      color: color,
-                      strength: strength,
-                      cellSize: 24,
-                    ),
+                  HudPreview(
+                    link: dashboard.link,
+                    silent: config?.mode == 'silent',
+                    alert: displayed,
+                    radarStyle: config?.radarStyle ?? RadarStyle.ping,
+                    radar: config?.radar ?? const Rgb(0x28, 0xDC, 0x5A),
+                    bandColors: config?.colors ?? const {},
+                    faces: config?.faces ?? const {},
+                    speedLimit: road.lastLimit?.limit,
+                    speedMph: road.lastLimit?.mph ?? true,
+                    street: road.lastLimit == null
+                        ? null
+                        : sanitizeRoadStreet(road.lastLimit!.source),
+                    wazeText: waze.hudText,
+                    detectorConnected: dashboard.link == LinkState.connected,
+                    phoneConnected: true,
                   ),
                   const SizedBox(height: 8),
-                  Text(caption,
-                      style: const TextStyle(
-                          color: R8wColors.faint, fontSize: 12)),
+                  Text(
+                    _caption(dashboard, displayed, config),
+                    style: const TextStyle(
+                        color: R8wColors.faint, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -82,8 +88,7 @@ class DashboardPage extends ConsumerWidget {
                   : '${displayed.band.wire} band'
                       '${displayed.direction == "0" ? "" : " — ${_directionLabel(displayed.direction)}"}'),
               subtitle: displayed == null
-                  ? const Text('Watching quietly. The panel wears its '
-                      'idle face.')
+                  ? const Text('Watching quietly. The HUD idles on its radar.')
                   : _StrengthMeter(displayed.strength,
                       _bandUiColor(displayed.band)),
             ),
@@ -91,10 +96,7 @@ class DashboardPage extends ConsumerWidget {
           if (road.enabled)
             Card(
               child: ListTile(
-                leading: Icon(
-                  Icons.speed,
-                  color: R8wColors.accent,
-                ),
+                leading: const Icon(Icons.speed, color: R8wColors.accent),
                 title: Text(road.lastLimit?.label ?? 'Speed limit --'),
                 subtitle: Text(road.status,
                     style: const TextStyle(color: R8wColors.faint)),
@@ -172,92 +174,20 @@ class DashboardPage extends ConsumerWidget {
     );
   }
 
-  (List<String>, Rgb, int?, String) _mirror(
-    DashboardState dashboard,
-    AlertInfo? displayed,
-    PanelConfig? config,
-    PanelState? panel,
-  ) {
-    List<String> artOf(ScreenId id) =>
-        panel?.screens[id]?.rows ?? defaultScreenRows[id]!;
-
+  String _caption(
+      DashboardState dashboard, AlertInfo? displayed, PanelConfig? config) {
     if (displayed != null) {
-      final id = switch (displayed.band) {
-        Band.k => ScreenId.alertK,
-        Band.ka => ScreenId.alertKa,
-        Band.x => ScreenId.alertX,
-        Band.laser => ScreenId.alertLaser,
-        Band.other => ScreenId.alertOther,
-      };
-      // Direction art replaces the band screen only when exactly one alert
-      // is displayed (and never for laser) — the firmware's rule. Two
-      // simultaneous Ka hits keep the band screen.
-      final directed = displayed.band != Band.laser &&
-              displayed.direction != '0' &&
-              dashboard.alerts.length == 1
-          ? switch (displayed.direction) {
-              'F' => ScreenId.directionFront,
-              'R' => ScreenId.directionRear,
-              _ => ScreenId.directionSide,
-            }
-          : id;
-      // Alert and direction screens draw in the alert's band color unless
-      // the screen carries its own override. panel? reports direction
-      // screens in a Ka-red placeholder, so preferring it unconditionally
-      // would paint a K alert red.
-      final bandColor = config?.colors[displayed.band] ?? const Rgb(64, 36, 0);
-      final overridden = panel?.screens[directed]?.overridden ?? false;
-      final color = overridden
-          ? panel!.screens[directed]!.color
-          : bandColor;
-      return (
-        artOf(directed),
-        color,
-        displayed.strength,
-        '${displayed.band.wire} · strength ${displayed.strength} of 8',
-      );
+      return '${displayed.band.wire} · strength ${displayed.strength} of 8';
     }
     if (config?.mode == 'silent') {
-      // Silent keeps one dim corner pixel (row 0, col 9) in the state hue
-      // while not connected; connected and idle is a truly dark panel.
-      if (dashboard.link == LinkState.connected) {
-        return (
-          List.filled(6, '..........'),
-          const Rgb(0, 0, 0),
-          null,
-          'silent · every pixel off',
-        );
-      }
-      final hue = switch (dashboard.link) {
-        LinkState.scanning => config?.faces[FaceKey.scanning],
-        LinkState.connecting => config?.faces[FaceKey.connecting],
-        _ => config?.faces[FaceKey.backoff],
-      };
-      return (
-        ['.........#', ...List.filled(5, '..........')],
-        hue ?? const Rgb(0, 0, 255),
-        null,
-        'silent · corner pixel, ${dashboard.link.name}',
-      );
+      return dashboard.link == LinkState.connected
+          ? 'silent · dark until something matters'
+          : 'silent · status dot, ${dashboard.link.name}';
     }
-    final faceId = switch (dashboard.link) {
-      LinkState.scanning => ScreenId.faceScanning,
-      LinkState.connecting => ScreenId.faceConnecting,
-      LinkState.connected => ScreenId.faceConnected,
-      LinkState.backoff => ScreenId.faceBackoff,
-    };
-    final faceKey = switch (dashboard.link) {
-      LinkState.scanning => FaceKey.scanning,
-      LinkState.connecting => FaceKey.connecting,
-      LinkState.connected => FaceKey.connected,
-      LinkState.backoff => FaceKey.backoff,
-    };
-    return (
-      artOf(faceId),
-      config?.faces[faceKey] ?? const Rgb(255, 255, 255),
-      null,
-      'idle · ${dashboard.link.name} face',
-    );
+    if (dashboard.link == LinkState.connected) {
+      return 'idle · ${config?.radarStyle.label ?? "Ping"}';
+    }
+    return dashboard.link.name;
   }
 
   Color _linkColor(LinkState link) => switch (link) {

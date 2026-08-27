@@ -234,7 +234,7 @@ static const char* kDefaultConfigJson =
     "\"laser\":\"FF0000\",\"other\":\"282828\"},"
     "\"faces\":{\"scanning\":\"0000FF\",\"connecting\":\"FFAA00\","
     "\"connected_new\":\"00FF00\",\"connected\":\"FFFFFF\","
-    "\"backoff\":\"FF0000\"},\"radar\":\"28DC5A\"}\n";
+    "\"backoff\":\"FF0000\"},\"radar\":\"28DC5A\",\"radar_style\":\"ping\"}\n";
 
 int main(int argc, char** argv) {
     if (argc > 1) g_transcript = fopen(argv[1], "w");
@@ -439,6 +439,25 @@ int main(int argc, char** argv) {
            "r8w:err={\"error\":\"color must be RRGGBB hex\"}\n");
 
     g_lines.clear();
+    feed(a, "r8w:set=radar_style=arcs\n");
+    expect("set radar style", g_lines.at(0),
+           "r8w:set-ack={\"ok\":true,\"key\":\"radar_style\",\"value\":\"arcs\","
+           "\"persisted\":true}\n");
+    check("radar style applied",
+          monitor_config().radar_style == kCfgRadarArcs);
+
+    g_lines.clear();
+    feed(a, "r8w:set=radar_style=flow\n");
+    expect("set radar style flow", g_lines.at(0),
+           "r8w:set-ack={\"ok\":true,\"key\":\"radar_style\",\"value\":\"flow\","
+           "\"persisted\":true}\n");
+
+    g_lines.clear();
+    feed(a, "r8w:set=radar_style=disco\n");
+    expect("set radar style bad", g_lines.at(0),
+           "r8w:err={\"error\":\"radar_style must be ping, arcs, or flow\"}\n");
+
+    g_lines.clear();
     feed(a, "r8w:set=band_x=maybe\n");
     expect("set band bad bool", g_lines.at(0),
            "r8w:err={\"error\":\"value must be on or off\"}\n");
@@ -492,6 +511,8 @@ int main(int argc, char** argv) {
     check("reboot restored radar color",
           monitor_config().radar_color[0] == 0xFF &&
               monitor_config().radar_color[2] == 0xAA);
+    check("reboot restored radar style",
+          monitor_config().radar_style == kCfgRadarFlow);
 
     // ---- corrupt blob falls back to defaults -------------------------------
 

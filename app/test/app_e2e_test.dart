@@ -1,6 +1,6 @@
 /// End-to-end through the whole app stack — widgets, providers, client,
 /// codec, transport — against the in-process simulator device: pair, watch
-/// the live dashboard, change settings, paint and save a screen, unpair
+/// the live dashboard, change settings, switch idle animation, unpair
 /// the detector. This is the app-side counterpart of tools/host-e2e.
 library;
 
@@ -11,10 +11,9 @@ import 'package:r8w_panel/ble/fake_transport.dart';
 import 'package:r8w_panel/main.dart';
 import 'package:r8w_panel/models/models.dart';
 import 'package:r8w_panel/state/session.dart';
-import 'package:r8w_panel/ui/editor_page.dart';
-import 'package:r8w_panel/ui/gallery_page.dart';
+import 'package:r8w_panel/ui/dashboard_page.dart';
 import 'package:r8w_panel/ui/settings_page.dart';
-import 'package:r8w_panel/ui/widgets/led_grid.dart';
+import 'package:r8w_panel/ui/widgets/hud_preview.dart';
 
 /// Bounded settle: the simulator's periodic drive timer means the tree
 /// never fully quiesces, so pumpAndSettle would spin for its full timeout.
@@ -28,7 +27,11 @@ Future<(FakeTransport, Session)> pairSimulator(WidgetTester tester) async {
   await tester.pumpWidget(const ProviderScope(child: R8wApp()));
   expect(find.text('Meet your panel'), findsOneWidget);
 
-  await tester.tap(find.text('Use a simulated panel'));
+  // The scan page is a long ListView; the HUD mock can push the
+  // simulator affordance below the first cache extent.
+  final sim = find.text('Use a simulated panel');
+  await scrollTo(tester, sim, find.byType(Scrollable).first);
+  await tester.tap(sim.hitTestable());
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pump(const Duration(milliseconds: 500));
@@ -69,6 +72,7 @@ void main() {
     final (fake, session) = await pairSimulator(tester);
 
     expect(find.text('All clear'), findsOneWidget);
+    expect(find.byType(HudPreview), findsWidgets);
     await tester.pump(const Duration(seconds: 3)); // K appears
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('K band'), findsWidgets);
@@ -76,10 +80,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('All clear'), findsOneWidget);
 
-    await tester.tap(find.text('Silent'));
+    await scrollTo(
+        tester, find.text('Silent'), scrollableIn(DashboardPage));
+    await tester.tap(find.text('Silent').hitTestable());
     await tester.pump(const Duration(milliseconds: 100));
     expect(fake.state.mode, 'silent');
-    await tester.tap(find.text('Normal'));
+    await tester.tap(find.text('Normal').hitTestable());
     await tester.pump(const Duration(milliseconds: 100));
     expect(fake.state.mode, 'normal');
 
@@ -116,43 +122,20 @@ void main() {
     await tearDownApp(tester, session);
   });
 
-  testWidgets('paint a pixel and save it to the panel', (tester) async {
+  testWidgets('idle animation writes through to the panel', (tester) async {
     final (fake, session) = await pairSimulator(tester);
 
-    await tester.tap(find.text('Screens'));
+    await tester.tap(find.text('Settings'));
     await settle(tester);
-    final tile = find.descendant(
-        of: find.byType(GalleryPage), matching: find.text('Connected'));
-    await scrollTo(tester, tile, scrollableIn(GalleryPage));
-    await tester.tap(tile.hitTestable());
-    await settle(tester);
-    expect(find.byType(EditorPage), findsOneWidget);
-
-    // Paint a stroke across the empty row 2 of the editing grid (the
-    // second, larger LedGrid). The pan must clear ~36 px of slop before
-    // the surrounding ListView cedes the gesture.
-    final editorGrid = find
-        .descendant(of: find.byType(EditorPage), matching: find.byType(LedGrid))
-        .last;
-    final origin = tester.getTopLeft(editorGrid);
-    final gesture = await tester
-        .startGesture(origin + const Offset(8 + 14, 8 + 2 * 30 + 14));
-    await gesture.moveBy(const Offset(40, 0));
-    await gesture.moveBy(const Offset(30, 0));
-    await gesture.moveBy(const Offset(30, 0));
-    await gesture.up();
-    await tester.pump();
-
-    final saveButton = find.text('Save to panel');
-    await scrollTo(tester, saveButton, scrollableIn(EditorPage));
-    await tester.tap(saveButton.hitTestable());
+    await scrollTo(
+        tester, find.text('Idle animation'), scrollableIn(SettingsPage));
+    await tester.tap(find.text('Sweep').hitTestable());
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(fake.state.radarStyle, RadarStyle.arcs);
 
-    final saved = fake.state.overrides[ScreenId.faceConnected];
-    expect(saved, isNotNull);
-    expect(saved!.rows[2][0], '#');
-    expect(saved.rows[2][3], '#');
+    await tester.tap(find.text('Flow').hitTestable());
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(fake.state.radarStyle, RadarStyle.flow);
 
     await tearDownApp(tester, session);
   });

@@ -1,5 +1,5 @@
 /// The visual system from DESIGN.md: dark warm plum-charcoal, one warm
-/// amber accent, generous radii. LED art colors never come from here —
+/// amber accent, generous radii. HUD colors never come from here —
 /// they come from the device, through boost().
 library;
 

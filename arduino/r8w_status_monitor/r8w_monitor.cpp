@@ -1655,6 +1655,8 @@ void render() {
     }
     frame.radar_color = {config.radar_color[0], config.radar_color[1],
                          config.radar_color[2]};
+    frame.radar_style = config.radar_style;
+    frame.phone_connected = ble_panel_phone_connected();
 
     if (screen_preview_active) {
         hud_fill(screen_preview_color.r, screen_preview_color.g,

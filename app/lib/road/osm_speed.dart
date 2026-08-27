@@ -6,6 +6,7 @@
 /// and pushes `r8w:road=65:mph`.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -75,15 +76,109 @@ Uri overpassUri(GeoFix here, {double radiusM = 35}) {
   return Uri.https('overpass-api.de', '/api/interpreter', {'data': q});
 }
 
+/// Driving highways only — footways/paths blow up a 0.25° LA tile.
+const String kOverpassHighwayFilter =
+    r'[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|'
+    r'primary_link|secondary|secondary_link|tertiary|tertiary_link|'
+    r'unclassified|residential|living_street|service)$"]';
+
+const List<String> kOverpassHosts = [
+  'overpass-api.de',
+  'overpass.private.coffee',
+  'overpass-api.openstreetmap.fr',
+];
+
+const String kOverpassUserAgent =
+    'r8w-panel/0.1 (Uniden HUD companion; OSM maxspeed lookup)';
+
 /// Full geometry for one bbox tile. Timeout is long because a 0.25° LA
 /// cell can be a few thousand highway ways.
-Uri overpassBboxUri(double south, double west, double north, double east) {
-  final q = '[out:json][timeout:90];'
+Uri overpassBboxUri(double south, double west, double north, double east,
+    {String host = 'overpass-api.de'}) {
+  final q = '[out:json][timeout:55];'
       'way(${south.toStringAsFixed(5)},${west.toStringAsFixed(5)},'
       '${north.toStringAsFixed(5)},${east.toStringAsFixed(5)})'
-      '[highway][maxspeed];'
-      'out tags geom;';
-  return Uri.https('overpass-api.de', '/api/interpreter', {'data': q});
+      '$kOverpassHighwayFilter[maxspeed];'
+      'out tags geom qt;';
+  return Uri.https(host, '/api/interpreter', {'data': q});
+}
+
+Uri overpassUriOnHost(Uri uri, String host) => Uri(
+      scheme: 'https',
+      host: host,
+      path: uri.path.isEmpty ? '/api/interpreter' : uri.path,
+      queryParameters:
+          uri.queryParameters.isEmpty ? null : uri.queryParameters,
+    );
+
+bool overpassRemarkFailed(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) return true;
+    final remark = decoded['remark']?.toString().toLowerCase() ?? '';
+    if (remark.isEmpty) return false;
+    return remark.contains('error') ||
+        remark.contains('timed out') ||
+        remark.contains('timeout') ||
+        remark.contains('too many');
+  } catch (_) {
+    return true;
+  }
+}
+
+void ensureOverpassOk(String body) {
+  if (overpassRemarkFailed(body)) {
+    throw HttpException('Overpass query timed out');
+  }
+}
+
+bool overpassErrorRetryable(Object error) {
+  if (error is TimeoutException) return true;
+  if (error is SocketException) return true;
+  if (error is HandshakeException) return true;
+  if (error is TlsException) return true;
+  final s = error.toString().toLowerCase();
+  if (s.contains('timed out') || s.contains('timeout')) return true;
+  if (s.contains('connection')) return true;
+  final code = _httpStatus(error);
+  return code == 429 ||
+      code == 502 ||
+      code == 503 ||
+      code == 504 ||
+      code == 509;
+}
+
+bool overpassShouldSplit(Object error) {
+  final code = _httpStatus(error);
+  if (code == 429) return false;
+  final s = error.toString().toLowerCase();
+  return s.contains('timed out') ||
+      s.contains('timeout') ||
+      s.contains('maxsize') ||
+      code == 504 ||
+      code == 509;
+}
+
+int? _httpStatus(Object error) {
+  final match = RegExp(r'HTTP (\d{3})').firstMatch(error.toString());
+  return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+String friendlyOverpassError(Object error) {
+  final code = _httpStatus(error);
+  if (code == 429 || code == 503 || code == 504) {
+    return 'Overpass is busy (HTTP $code). Tiles already saved are kept — '
+        'wait a bit and tap download again.';
+  }
+  final s = error.toString().toLowerCase();
+  if (s.contains('timed out') || s.contains('timeout')) {
+    return 'Overpass timed out on a dense tile. Retry — the download '
+        'resumes where it left off.';
+  }
+  if (s.contains('socket') || s.contains('connection')) {
+    return 'Lost the connection to Overpass. Retry — saved tiles are kept.';
+  }
+  return 'Download failed. Overpass may be busy — try again.';
 }
 
 /// Closest way with a parseable `maxspeed` (or `maxspeed:forward`).
@@ -205,18 +300,60 @@ double _cosLat(double lat) {
 }
 
 Future<String> osmHttpGet(Uri uri,
-    {Duration timeout = const Duration(seconds: 10)}) async {
+    {Duration timeout = const Duration(seconds: 10),
+    int maxAttempts = 2}) async {
+  Object? last;
+  for (var attempt = 0; attempt < maxAttempts; attempt++) {
+    var attemptUri = uri;
+    if (attempt > 0 && uri.queryParameters.containsKey('data')) {
+      attemptUri = overpassUriOnHost(
+          uri, kOverpassHosts[attempt % kOverpassHosts.length]);
+    }
+    try {
+      return await osmHttpGetOnce(attemptUri, timeout: timeout);
+    } catch (error) {
+      last = error;
+      if (attempt + 1 >= maxAttempts || !overpassErrorRetryable(error)) {
+        rethrow;
+      }
+      await Future<void>.delayed(Duration(seconds: 2 + attempt * 3));
+    }
+  }
+  throw last!;
+}
+
+/// POST the Overpass QL. GET with `data=` in the URL is what the public
+/// instance rate-limits first, and a 0.25° geom query is too big for some
+/// proxies.
+Future<String> osmHttpGetOnce(Uri uri, {required Duration timeout}) async {
   final client = HttpClient();
+  client.userAgent = kOverpassUserAgent;
+  client.connectionTimeout = const Duration(seconds: 15);
   try {
-    final request = await client.getUrl(uri).timeout(timeout);
-    request.headers.set(HttpHeaders.userAgentHeader,
-        'r8w-panel/0.1 (Uniden HUD companion; OSM maxspeed lookup)');
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    final data = uri.queryParameters['data'];
+    final HttpClientRequest request;
+    if (data != null && data.isNotEmpty) {
+      final postUri = Uri(
+        scheme: uri.scheme.isEmpty ? 'https' : uri.scheme,
+        host: uri.host,
+        path: uri.path,
+      );
+      request = await client.postUrl(postUri).timeout(timeout);
+      request.headers.set(HttpHeaders.userAgentHeader, kOverpassUserAgent);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.contentType =
+          ContentType('text', 'plain', charset: 'utf-8');
+      request.write(data);
+    } else {
+      request = await client.getUrl(uri).timeout(timeout);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    }
     final response = await request.close().timeout(timeout);
-    final body = await utf8.decodeStream(response);
+    final body = await utf8.decodeStream(response).timeout(timeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException('Overpass HTTP ${response.statusCode}', uri: uri);
     }
+    ensureOverpassOk(body);
     return body;
   } finally {
     client.close(force: true);

@@ -151,6 +151,23 @@ enum FaceKey {
   const FaceKey(this.key);
 }
 
+/// Idle radar animation on the AMOLED HUD (`radar_style`).
+enum RadarStyle {
+  ping('ping', 'Ping', 'Classic expanding ring'),
+  arcs('arcs', 'Sweep', 'Rainbow arcs pulsing outward'),
+  flow('flow', 'Flow', 'A spectrum bar that travels');
+
+  final String wire;
+  final String label;
+  final String subtitle;
+  const RadarStyle(this.wire, this.label, this.subtitle);
+
+  static RadarStyle fromWire(String? wire) => values.firstWhere(
+        (s) => s.wire == wire,
+        orElse: () => RadarStyle.ping,
+      );
+}
+
 /// The config? document. Mutations go out as one `set=<key>=<value>` line
 /// per changed field (the firmware applies one key per line).
 class PanelConfig {
@@ -175,6 +192,9 @@ class PanelConfig {
   /// Idle PPI phosphor on the AMOLED HUD (`color_radar`).
   final Rgb radar;
 
+  /// Idle animation: ping (classic PPI), arcs (rainbow sweep), or flow.
+  final RadarStyle radarStyle;
+
   const PanelConfig({
     required this.mode,
     required this.faceLevel,
@@ -190,6 +210,7 @@ class PanelConfig {
     required this.colors,
     required this.faces,
     required this.radar,
+    this.radarStyle = RadarStyle.ping,
   });
 
   factory PanelConfig.fromJson(Map<String, dynamic> json) {
@@ -222,6 +243,7 @@ class PanelConfig {
       radar: json['radar'] is String
           ? Rgb.fromHex(json['radar'] as String)
           : const Rgb(0x28, 0xDC, 0x5A),
+      radarStyle: RadarStyle.fromWire(json['radar_style'] as String?),
     );
   }
 
@@ -240,6 +262,7 @@ class PanelConfig {
     Map<Band, Rgb>? colors,
     Map<FaceKey, Rgb>? faces,
     Rgb? radar,
+    RadarStyle? radarStyle,
   }) =>
       PanelConfig(
         mode: mode ?? this.mode,
@@ -256,6 +279,7 @@ class PanelConfig {
         colors: colors ?? this.colors,
         faces: faces ?? this.faces,
         radar: radar ?? this.radar,
+        radarStyle: radarStyle ?? this.radarStyle,
       );
 
   /// The set= lines (key=value) that turn [from] into this config.
@@ -293,6 +317,9 @@ class PanelConfig {
     }
     if (radar != from.radar) {
       out.add('color_radar=${radar.hex}');
+    }
+    if (radarStyle != from.radarStyle) {
+      out.add('radar_style=${radarStyle.wire}');
     }
     return out;
   }

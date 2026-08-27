@@ -49,12 +49,12 @@ void main() {
 
     await scrollTo(tester, find.byType(Slider).first, scrollableIn(SettingsPage));
     final slider = find.byType(Slider).first;
-    // Drag the brightness slider well to the right.
+    // Drag the night-brightness slider well to the right.
     await tester.drag(slider, const Offset(120, 0));
     await tester.pump(const Duration(milliseconds: 400)); // past the debounce
     await tester.pump(const Duration(milliseconds: 200)); // ack round-trip
 
-    expect(fake.state.faceLevel, greaterThan(12),
+    expect(fake.state.nightPct, greaterThan(25),
         reason: 'slider write must reach the device, not diff to nothing');
 
     await tearDownApp(tester, session);

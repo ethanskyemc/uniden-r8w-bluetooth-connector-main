@@ -40,6 +40,7 @@ class FakeDeviceState {
     FaceKey.backoff: const Rgb(0xFF, 0, 0),
   };
   Rgb radar = const Rgb(0x28, 0xDC, 0x5A);
+  RadarStyle radarStyle = RadarStyle.ping;
   final overrides = <ScreenId, ScreenArt>{};
   bool eventsOn = false;
   String link = 'connected';
@@ -193,6 +194,7 @@ class FakeTransport implements Transport {
       'colors': {for (final b in Band.values) b.key: s.colors[b]!.hex},
       'faces': {for (final f in FaceKey.values) f.key: s.faces[f]!.hex},
       'radar': s.radar.hex,
+      'radar_style': s.radarStyle.wire,
     });
   }
 
@@ -242,6 +244,10 @@ class FakeTransport implements Transport {
         final v = color();
         if (v == null) return 'color must be RRGGBB hex';
         s.radar = v;
+      case 'radar_style':
+        final style = RadarStyle.values.where((r) => r.wire == value).firstOrNull;
+        if (style == null) return 'radar_style must be ping, arcs, or flow';
+        s.radarStyle = style;
       case 'blip_ka':
         final v = flag();
         if (v == null) return 'value must be on or off';

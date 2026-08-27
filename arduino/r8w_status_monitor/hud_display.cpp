@@ -98,6 +98,51 @@ uint16_t radar_phosphor(const HudFrame& frame) {
     return rgb565(40, 220, 90);
 }
 
+uint16_t hsv565(uint8_t h, uint8_t s, uint8_t v) {
+    const uint8_t region = static_cast<uint8_t>(h / 43);
+    const uint8_t remainder =
+        static_cast<uint8_t>((h - static_cast<uint16_t>(region) * 43) * 6);
+    const uint8_t p = static_cast<uint8_t>((v * (255 - s)) >> 8);
+    const uint8_t q = static_cast<uint8_t>(
+        (v * (255 - static_cast<uint16_t>((s * remainder) >> 8))) >> 8);
+    const uint8_t t = static_cast<uint8_t>(
+        (v * (255 - static_cast<uint16_t>((s * (255 - remainder)) >> 8))) >> 8);
+    uint8_t r = 0, g8 = 0, b = 0;
+    switch (region) {
+        case 0:
+            r = v;
+            g8 = t;
+            b = p;
+            break;
+        case 1:
+            r = q;
+            g8 = v;
+            b = p;
+            break;
+        case 2:
+            r = p;
+            g8 = v;
+            b = t;
+            break;
+        case 3:
+            r = p;
+            g8 = q;
+            b = v;
+            break;
+        case 4:
+            r = t;
+            g8 = p;
+            b = v;
+            break;
+        default:
+            r = v;
+            g8 = p;
+            b = q;
+            break;
+    }
+    return rgb565(r, g8, b);
+}
+
 uint16_t link_color(const HudFrame& frame) {
     const uint8_t index = static_cast<uint8_t>(frame.link);
     const HudRgb configured = frame.face_colors[index];
@@ -270,6 +315,157 @@ void draw_ppi(int16_t cx, int16_t cy, int16_t r_max, uint16_t phosphor) {
     g->fillCircle(cx, cy, 3, phosphor);
 }
 
+void draw_upper_arc(int16_t cx, int16_t cy, int16_t r, uint16_t color) {
+    if (r < 2) return;
+    int16_t x = 0;
+    int16_t y = r;
+    int16_t d = 3 - 2 * r;
+    while (x <= y) {
+        g->drawPixel(static_cast<int16_t>(cx + x), static_cast<int16_t>(cy - y),
+                     color);
+        g->drawPixel(static_cast<int16_t>(cx - x), static_cast<int16_t>(cy - y),
+                     color);
+        g->drawPixel(static_cast<int16_t>(cx + y), static_cast<int16_t>(cy - x),
+                     color);
+        g->drawPixel(static_cast<int16_t>(cx - y), static_cast<int16_t>(cy - x),
+                     color);
+        ++x;
+        if (d < 0) {
+            d += 4 * x + 6;
+        } else {
+            --y;
+            d += 4 * (x - y) + 10;
+        }
+    }
+}
+
+void draw_thick_upper_arc(int16_t cx, int16_t cy, int16_t r, int16_t thick,
+                          uint16_t color) {
+    const int16_t half = thick / 2;
+    for (int16_t t = -half; t <= half; ++t) {
+        const int16_t rr = static_cast<int16_t>(r + t);
+        if (rr >= 2) draw_upper_arc(cx, cy, rr, color);
+    }
+    if (thick >= 2) {
+        g->fillCircle(static_cast<int16_t>(cx - r), cy, 1, color);
+        g->fillCircle(static_cast<int16_t>(cx + r), cy, 1, color);
+    }
+}
+
+void draw_rainbow_arcs(int16_t cx, int16_t cy, int16_t r_max) {
+    cx &= ~1;
+    cy &= ~1;
+    r_max = (r_max + 1) & ~1;
+    if (r_max < 24) r_max = 24;
+
+    constexpr int kRings = 7;
+    // Original sweep crossed the rings in 1600 ms one-way. Half speed is
+    // 3200 ms out, then 3200 ms back in.
+    constexpr uint32_t kHalfMs = 3200;
+    constexpr uint32_t kCycleMs = kHalfMs * 2;
+    const uint32_t phase = millis() % kCycleMs;
+    const float peak = phase < kHalfMs
+                           ? static_cast<float>(phase) /
+                                 static_cast<float>(kHalfMs)
+                           : 1.0f - static_cast<float>(phase - kHalfMs) /
+                                        static_cast<float>(kHalfMs);
+
+    for (int i = 0; i < kRings; ++i) {
+        const int16_t r = static_cast<int16_t>((r_max * (i + 1)) / kRings);
+        const float pos = static_cast<float>(i) / static_cast<float>(kRings - 1);
+        float d = peak - pos;
+        if (d < 0) d = -d;
+        uint8_t value = 36;
+        if (d < 0.38f) {
+            const float lit = 1.0f - d / 0.38f;
+            value = static_cast<uint8_t>(48 + lit * 207);
+        }
+        const uint8_t hue = static_cast<uint8_t>(i * 36);
+        const uint16_t glow = hsv565(hue, 180, static_cast<uint8_t>(value / 3));
+        const uint16_t neon = hsv565(hue, 230, value);
+        draw_thick_upper_arc(cx, cy, r, 5, glow);
+        draw_thick_upper_arc(cx, cy, r, 3, neon);
+    }
+}
+
+void draw_rainbow_flow(int16_t cx, int16_t cy, int16_t max_w) {
+    int16_t bar_w = max_w;
+    if (bar_w > 360) bar_w = 360;
+    if (bar_w < 80) bar_w = 80;
+    bar_w &= ~1;
+    constexpr int16_t bar_h = 10;
+    int16_t x0 = static_cast<int16_t>(cx - bar_w / 2) & ~1;
+    int16_t y0 = static_cast<int16_t>(cy - bar_h / 2) & ~1;
+    const uint8_t shift = static_cast<uint8_t>((millis() / 12) & 0xFF);
+
+    for (int16_t i = 0; i < bar_w; ++i) {
+        const uint8_t hue =
+            static_cast<uint8_t>(shift + (i * 256) / bar_w);
+        const uint16_t neon = hsv565(hue, 230, 255);
+        const uint16_t glow = hsv565(hue, 180, 70);
+        const uint16_t mirror = hsv565(hue, 160, 28);
+        g->drawFastVLine(static_cast<int16_t>(x0 + i),
+                         static_cast<int16_t>(y0 - 4), 4, glow);
+        g->drawFastVLine(static_cast<int16_t>(x0 + i), y0, bar_h, neon);
+        g->drawFastVLine(static_cast<int16_t>(x0 + i),
+                         static_cast<int16_t>(y0 + bar_h), 3, glow);
+        g->drawFastVLine(static_cast<int16_t>(x0 + i),
+                         static_cast<int16_t>(y0 + bar_h + 8), bar_h / 2,
+                         mirror);
+    }
+}
+
+void draw_bluetooth_icon(int16_t x, int16_t y, uint16_t color) {
+    const int16_t mid_x = static_cast<int16_t>(x + 8);
+    const int16_t mid_y = static_cast<int16_t>(y + 11);
+    g->drawFastVLine(mid_x, y, 22, color);
+    g->drawLine(mid_x, y, static_cast<int16_t>(x + 15), static_cast<int16_t>(y + 6),
+                color);
+    g->drawLine(static_cast<int16_t>(x + 15), static_cast<int16_t>(y + 6), mid_x,
+                mid_y, color);
+    g->drawLine(mid_x, mid_y, static_cast<int16_t>(x + 15),
+                static_cast<int16_t>(y + 16), color);
+    g->drawLine(static_cast<int16_t>(x + 15), static_cast<int16_t>(y + 16),
+                mid_x, static_cast<int16_t>(y + 22), color);
+    g->drawLine(mid_x, mid_y, static_cast<int16_t>(x + 2),
+                static_cast<int16_t>(y + 6), color);
+    g->drawLine(mid_x, mid_y, static_cast<int16_t>(x + 2),
+                static_cast<int16_t>(y + 16), color);
+}
+
+void draw_phone_icon(int16_t x, int16_t y, uint16_t color) {
+    g->drawRoundRect(x, y, 14, 22, 3, color);
+    g->drawRoundRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
+                     12, 20, 2, color);
+    g->drawFastHLine(static_cast<int16_t>(x + 4), static_cast<int16_t>(y + 4), 6,
+                     color);
+    g->fillCircle(static_cast<int16_t>(x + 7), static_cast<int16_t>(y + 18), 1,
+                  color);
+}
+
+void draw_link_icons(const HudFrame& frame) {
+    const bool detector = frame.link == HudLinkState::connected;
+    const bool phone = frame.phone_connected;
+    if (!detector && !phone) return;
+    int16_t x = 12;
+    const int16_t y = 8;
+    if (detector) {
+        g->fillRoundRect(static_cast<int16_t>(x - 4), static_cast<int16_t>(y - 4),
+                         24, 30, 4, 0x10A2);
+        const uint16_t color = rgb565(86, 168, 255);
+        draw_bluetooth_icon(x, y, scale565(color, 55));
+        draw_bluetooth_icon(x, y, color);
+        x = static_cast<int16_t>(x + 28);
+    }
+    if (phone) {
+        g->fillRoundRect(static_cast<int16_t>(x - 4), static_cast<int16_t>(y - 4),
+                         22, 30, 4, 0x10A2);
+        const uint16_t color = rgb565(232, 220, 255);
+        draw_phone_icon(x, y, scale565(color, 55));
+        draw_phone_icon(x, y, color);
+    }
+}
+
 void draw_waze_strip(int16_t y, int16_t h, const char* text) {
     g->fillRect(0, y, kWidth, h, 0x2104);
     g->fillRect(0, y, 8, h, kWazeAmber);
@@ -310,7 +506,6 @@ void draw_link_status(const HudFrame& frame, int16_t content_h) {
 
 void draw_idle(const HudFrame& frame, int16_t content_h, bool show_sign,
                int16_t sign_x) {
-    const uint16_t phosphor = radar_phosphor(frame);
     const char* street =
         frame.road_street != nullptr ? frame.road_street : "";
     const bool named = street[0] != '\0';
@@ -327,12 +522,32 @@ void draw_idle(const HudFrame& frame, int16_t content_h, bool show_sign,
                                  : static_cast<int16_t>(kWidth / 2);
     const int16_t radar_cy =
         static_cast<int16_t>(content_h / 2 - (named ? 10 : 0));
-    draw_ppi(radar_cx, radar_cy, radar_r, phosphor);
 
-    if (named) {
-        centered_text(radar_cx,
-                      static_cast<int16_t>(radar_cy + radar_r + 22), street,
-                      kInk, 2);
+    if (frame.radar_style == 1) {
+        const int16_t origin_y =
+            static_cast<int16_t>(content_h - (named ? 28 : 8));
+        int16_t arc_r = radar_cx < origin_y ? radar_cx : origin_y;
+        arc_r = static_cast<int16_t>(arc_r - 12);
+        if (arc_r < 40) arc_r = 40;
+        draw_rainbow_arcs(radar_cx, origin_y, arc_r);
+        if (named) {
+            centered_text(radar_cx, 28, street, kInk, 2);
+        }
+    } else if (frame.radar_style == 2) {
+        const int16_t region_w = show_sign ? sign_x : kWidth;
+        int16_t bar_w = static_cast<int16_t>(region_w - 48);
+        draw_rainbow_flow(radar_cx, radar_cy, bar_w);
+        if (named) {
+            centered_text(radar_cx,
+                          static_cast<int16_t>(radar_cy + 36), street, kInk, 2);
+        }
+    } else {
+        draw_ppi(radar_cx, radar_cy, radar_r, radar_phosphor(frame));
+        if (named) {
+            centered_text(radar_cx,
+                          static_cast<int16_t>(radar_cy + radar_r + 22), street,
+                          kInk, 2);
+        }
     }
 }
 
@@ -535,6 +750,10 @@ void hud_draw(const HudFrame& frame) {
                                                       40 + ramp * 60 / 800));
         g->drawRect(0, 0, kWidth, content_h, pulse);
         g->drawRect(2, 2, kWidth - 4, content_h - 4, pulse);
+    }
+
+    if (!frame.silent && !frame.primary.active) {
+        draw_link_icons(frame);
     }
 
     if (waze) draw_waze_strip(content_h, waze_h, frame.waze_text);

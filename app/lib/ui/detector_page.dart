@@ -90,7 +90,7 @@ class _DetectorPageState extends ConsumerState<DetectorPage> {
                 children: [
                   const Text(
                     'Unpairing makes the panel forget this detector and '
-                    "scan for a new one. It'll wear its searching face "
+                    'scan for a new one. The HUD stays on SCANNING '
                     'until one is enrolled.',
                     style: TextStyle(color: R8wColors.muted, fontSize: 13.5),
                   ),

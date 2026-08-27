@@ -501,9 +501,12 @@ void ble_panel_loop() {
     }
 }
 
+bool ble_panel_phone_connected() { return phone_authorized.load(); }
+
 #else  // !SANDBOX_BLE_PANEL
 
 void ble_panel_setup() {}
 void ble_panel_loop() {}
+bool ble_panel_phone_connected() { return false; }
 
 #endif

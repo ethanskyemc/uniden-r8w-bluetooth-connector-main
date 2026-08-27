@@ -1,7 +1,7 @@
 > r8w:ping?
-r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 24 2026 22:55:38"}
+r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 27 2026 01:33:43"}
 > r8w:info?
-r8w:info={"proto":2,"build":"Aug 24 2026 22:55:38","link":"scanning","detector":{"enrolled":true,"addr":"aa:bb:cc:dd:ee:ff","model":"R8","fw":"1.0.9","sw":"R8W_1.09"},"owner":{"enrolled":true},"repair":{"open":false,"remaining_s":0},"heap":123456,"uptime_s":42}
+r8w:info={"proto":2,"build":"Aug 27 2026 01:33:43","link":"scanning","detector":{"enrolled":true,"addr":"aa:bb:cc:dd:ee:ff","model":"R8","fw":"1.0.9","sw":"R8W_1.09"},"owner":{"enrolled":true},"repair":{"open":false,"remaining_s":0},"heap":123456,"uptime_s":42}
 > r8w:unpair-detector!
 r8w:unpair-ack={"ok":true,"enrollment":"open"}
 > r8w:unpair-detector!
@@ -30,7 +30,7 @@ r8w:link={"mode":"normal","link":"scanning"}
 r8w:mode-ack={"ok":true,"mode":"silent","persisted":true}
 r8w:link={"mode":"silent","link":"scanning"}
 > r8w:config?
-r8w:config={"mode":"normal","face_level":12,"night_pct":25,"bob_ms":1432,"green_ms":5000,"k_confirm_ms":500,"quiet_connect":true,"blip":{"ka":true,"k":true,"ms":80},"bands":{"x":true,"k":true,"ka":true,"other":true},"colors":{"x":"003800","k":"402400","ka":"480000","laser":"FF0000","other":"282828"},"faces":{"scanning":"0000FF","connecting":"FFAA00","connected_new":"00FF00","connected":"FFFFFF","backoff":"FF0000"},"radar":"28DC5A"}
+r8w:config={"mode":"normal","face_level":12,"night_pct":25,"bob_ms":1432,"green_ms":5000,"k_confirm_ms":500,"quiet_connect":true,"blip":{"ka":true,"k":true,"ms":80},"bands":{"x":true,"k":true,"ka":true,"other":true},"colors":{"x":"003800","k":"402400","ka":"480000","laser":"FF0000","other":"282828"},"faces":{"scanning":"0000FF","connecting":"FFAA00","connected_new":"00FF00","connected":"FFFFFF","backoff":"FF0000"},"radar":"28DC5A","radar_style":"ping"}
 > r8w:set=face_level=64
 r8w:set-ack={"ok":true,"key":"face_level","value":"64","persisted":true}
 > r8w:set=face_level=0
@@ -49,6 +49,12 @@ r8w:set-ack={"ok":true,"key":"band_x","value":"off","persisted":true}
 r8w:set-ack={"ok":true,"key":"color_radar","value":"FF00AA","persisted":true}
 > r8w:set=color_radar=red
 r8w:err={"error":"color must be RRGGBB hex"}
+> r8w:set=radar_style=arcs
+r8w:set-ack={"ok":true,"key":"radar_style","value":"arcs","persisted":true}
+> r8w:set=radar_style=flow
+r8w:set-ack={"ok":true,"key":"radar_style","value":"flow","persisted":true}
+> r8w:set=radar_style=disco
+r8w:err={"error":"radar_style must be ping, arcs, or flow"}
 > r8w:set=band_x=maybe
 r8w:err={"error":"value must be on or off"}
 > r8w:set=blip_ms=5000
@@ -122,7 +128,7 @@ r8w:evt={"t":"link","link":"scanning"}
 r8w:evt={"t":"clear"}
 > r8w:events=off
 r8w:events-ack={"ok":true,"events":false}
-r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 24 2026 22:55:38"}
+r8w:pong={"proto":2,"name":"r8w-monitor","build":"Aug 27 2026 01:33:43"}
 > r8w:road=65:mph
 r8w:road-ack={"ok":true,"limit":65,"unit":"mph"}
 > r8w:road=65:mph:US-101

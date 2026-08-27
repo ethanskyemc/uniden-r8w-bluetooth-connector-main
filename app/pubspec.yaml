@@ -1,6 +1,6 @@
 name: r8w_panel
-description: Companion app for the R8W Panel — configure the little LED
-  gadget over Bluetooth and watch it live.
+description: Companion app for the R8W Panel — configure the AMOLED HUD
+  over Bluetooth and watch it live.
 publish_to: "none"
 version: 0.1.0+1
 

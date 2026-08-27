@@ -77,7 +77,7 @@ constexpr MonitorConfig kDefaults = {
     {{0, 0, 255}, {255, 170, 0}, {0, 255, 0}, {255, 255, 255}, {255, 0, 0}},
     /*night_pct=*/SANDBOX_NIGHT_PCT,
     /*radar_color=*/{40, 220, 90},  // 28DC5A phosphor
-    /*reserved_cfg=*/0,
+    /*radar_style=*/kCfgRadarPing,
 };
 static_assert(SANDBOX_FACE_LEVEL >= 1 && SANDBOX_FACE_LEVEL <= 255,
               "SANDBOX_FACE_LEVEL is a 1-255 channel level");
@@ -212,6 +212,21 @@ const char* apply_key(const char* key, const char* value) {
         memcpy(g_config.radar_color, rgb, 3);
         return nullptr;
     }
+    if (strcmp(key, "radar_style") == 0) {
+        if (strcmp(value, "ping") == 0) {
+            g_config.radar_style = kCfgRadarPing;
+            return nullptr;
+        }
+        if (strcmp(value, "arcs") == 0) {
+            g_config.radar_style = kCfgRadarArcs;
+            return nullptr;
+        }
+        if (strcmp(value, "flow") == 0) {
+            g_config.radar_style = kCfgRadarFlow;
+            return nullptr;
+        }
+        return "radar_style must be ping, arcs, or flow";
+    }
     if (strcmp(key, "blip_ka") == 0) return set_flag(g_config.blip_flags, kCfgBlipKa, value);
     if (strcmp(key, "blip_k") == 0) return set_flag(g_config.blip_flags, kCfgBlipK, value);
     if (strcmp(key, "band_x") == 0) return set_flag(g_config.band_enable, kCfgEnableX, value);
@@ -273,6 +288,9 @@ void config_store_load() {
             if (g_config.radar_color[0] == 0 && g_config.radar_color[1] == 0 &&
                 g_config.radar_color[2] == 0) {
                 memcpy(g_config.radar_color, kDefaults.radar_color, 3);
+            }
+            if (g_config.radar_style > kCfgRadarFlow) {
+                g_config.radar_style = kCfgRadarPing;
             }
         }
         nvs_close(handle);
@@ -358,9 +376,13 @@ std::size_t config_store_json(char* out, std::size_t cap) {
                                 c.face_colors[face][0], c.face_colors[face][1],
                                 c.face_colors[face][2]);
     }
-    ok = ok && json_appendf(out, cap, len, "},\"radar\":\"%02X%02X%02X\"}",
+    const char* style = "ping";
+    if (c.radar_style == kCfgRadarArcs) style = "arcs";
+    else if (c.radar_style == kCfgRadarFlow) style = "flow";
+    ok = ok && json_appendf(out, cap, len,
+                            "},\"radar\":\"%02X%02X%02X\",\"radar_style\":\"%s\"}",
                             c.radar_color[0], c.radar_color[1],
-                            c.radar_color[2]);
+                            c.radar_color[2], style);
     return ok ? len : 0;
 }
 

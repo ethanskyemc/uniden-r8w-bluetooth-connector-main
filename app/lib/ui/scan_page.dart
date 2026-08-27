@@ -16,13 +16,12 @@ import '../autodim/auto_dim_controller.dart';
 import '../ble/ble_transport.dart';
 import '../ble/fake_transport.dart';
 import '../models/models.dart';
-import '../models/screen_defaults.dart';
 import '../road/road_controller.dart';
 import '../state/session.dart';
 import '../theme.dart';
 import '../waze/waze_controller.dart';
 import 'road_offline_actions.dart';
-import 'widgets/led_grid.dart';
+import 'widgets/hud_preview.dart';
 
 class ScanPage extends ConsumerStatefulWidget {
   const ScanPage({super.key});
@@ -111,10 +110,16 @@ class _ScanPageState extends ConsumerState<ScanPage> {
           children: [
             const SizedBox(height: 24),
             Center(
-              child: LedGrid(
-                rows: defaultScreenRows[ScreenId.facePairing]!,
-                color: const Rgb(230, 60, 240),
-                cellSize: 20,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: const HudPreview(
+                  link: LinkState.scanning,
+                  silent: false,
+                  alert: null,
+                  radarStyle: RadarStyle.ping,
+                  radar: Rgb(0x28, 0xDC, 0x5A),
+                  bandColors: {},
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -135,7 +140,7 @@ class _ScanPageState extends ConsumerState<ScanPage> {
                 SessionPhase.refused =>
                   'This panel belongs to another phone. Hold its button '
                       'for 3 seconds to open re-pairing.',
-                _ => "It's out there blinking at you. Let's introduce it "
+                _ => "It's sitting on the dash. Let's introduce it "
                     'to this phone.',
               },
               textAlign: TextAlign.center,

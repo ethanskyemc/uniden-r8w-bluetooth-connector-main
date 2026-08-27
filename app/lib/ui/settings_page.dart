@@ -1,5 +1,6 @@
 /// Grouped settings, all optimistic-with-revert through ConfigController:
-/// display, faces, bands, K-band manners, blips, and the detector page.
+/// display, link-status colors, bands, K-band manners, blips, and the
+/// detector page.
 library;
 
 import 'dart:async';
@@ -27,8 +28,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   Timer? _sliderDebounce;
-  Timer? _previewDebounce;
-  bool _previewSent = false;
 
   PanelConfig? _debounceBaseline;
 
@@ -62,7 +61,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void dispose() {
     _sliderDebounce?.cancel();
-    _previewDebounce?.cancel();
     super.dispose();
   }
 
@@ -85,30 +83,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             child: Column(
               children: [
                 ListTile(
-                  title: const Text('Face brightness'),
-                  subtitle: Slider(
-                    min: 1,
-                    max: 255,
-                    value: config.faceLevel.toDouble().clamp(1, 255),
-                    onChanged: (v) => _applyDebounced(
-                        config.copyWith(faceLevel: v.round())),
+                  title: const Text('Idle animation'),
+                  subtitle: Text(config.radarStyle.subtitle),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: SegmentedButton<RadarStyle>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final style in RadarStyle.values)
+                        ButtonSegment(
+                          value: style,
+                          label: Text(style.label),
+                        ),
+                    ],
+                    selected: {config.radarStyle},
+                    onSelectionChanged: (next) {
+                      if (next.isEmpty) return;
+                      _apply(config.copyWith(radarStyle: next.first));
+                    },
                   ),
-                  trailing: Text('${config.faceLevel}',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
-                SwitchListTile(
-                  title: const Text('Connected face bobs'),
-                  subtitle:
-                      const Text('A gentle one-row breathe while idle'),
-                  value: config.bobMs >= 2,
-                  onChanged: (on) =>
-                      _apply(config.copyWith(bobMs: on ? 1432 : 0)),
-                ),
-                _colorRow(
-                  'Radar ping',
-                  config.radar,
-                  (rgb) => _apply(config.copyWith(radar: rgb)),
-                ),
+                if (config.radarStyle == RadarStyle.ping)
+                  _colorRow(
+                    'Radar ping',
+                    config.radar,
+                    (rgb) => _apply(config.copyWith(radar: rgb)),
+                  ),
               ],
             ),
           ),
@@ -122,7 +123,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                          'Between sunset and sunrise the whole panel dims '
+                          'Between sunset and sunrise the whole HUD dims '
                           'to this level; daytime is always full.'),
                       Slider(
                         min: 1,
@@ -155,17 +156,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ],
             ),
           ),
-          _group('Faces'),
+          _group('Link status'),
           Card(
             child: Column(
               children: [
-                for (final face in FaceKey.values)
+                for (final face in const [
+                  FaceKey.scanning,
+                  FaceKey.connecting,
+                  FaceKey.backoff,
+                ])
                   _colorRow(
                     _faceLabel(face),
                     config.faces[face]!,
                     (rgb) => _apply(config.copyWith(
                         faces: {...config.faces, face: rgb})),
-                    previewId: _faceScreen(face),
                   ),
               ],
             ),
@@ -180,7 +184,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       config.colors[band]!,
                       (rgb) => _apply(config.copyWith(
                           colors: {...config.colors, band: rgb})),
-                      previewId: _bandScreen(band),
                     ),
                     title: Text('${band.wire} band'),
                     trailing: Switch(
@@ -194,7 +197,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     config.colors[Band.laser]!,
                     (rgb) => _apply(config.copyWith(
                         colors: {...config.colors, Band.laser: rgb})),
-                    previewId: ScreenId.alertLaser,
                   ),
                   title: const Text('Laser (always shows)'),
                   subtitle: const Text("Safety rule: can't be hidden"),
@@ -236,13 +238,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 SwitchListTile(
                   title: const Text('Ka blip'),
                   subtitle: const Text(
-                      'Top half flashes red, once per new signal'),
+                      'The HUD flashes full-screen red for each new Ka'),
                   value: config.blipKa,
                   onChanged: (on) => _apply(config.copyWith(blipKa: on)),
                 ),
                 SwitchListTile(
                   title: const Text('K blip'),
-                  subtitle: const Text('Top row flashes amber'),
+                  subtitle: const Text(
+                      'A top amber bar flashes for each new K'),
                   value: config.blipK,
                   onChanged: (on) => _apply(config.copyWith(blipK: on)),
                 ),
@@ -334,42 +337,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
-  ScreenId _faceScreen(FaceKey face) => switch (face) {
-        FaceKey.scanning => ScreenId.faceScanning,
-        FaceKey.connecting => ScreenId.faceConnecting,
-        // The fresh-connect green wears the same art as settled connected.
-        FaceKey.connectedNew => ScreenId.faceConnected,
-        FaceKey.connected => ScreenId.faceConnected,
-        FaceKey.backoff => ScreenId.faceBackoff,
-      };
-
-  ScreenId _bandScreen(Band band) => switch (band) {
-        Band.x => ScreenId.alertX,
-        Band.k => ScreenId.alertK,
-        Band.ka => ScreenId.alertKa,
-        Band.laser => ScreenId.alertLaser,
-        Band.other => ScreenId.alertOther,
-      };
-
   String _faceLabel(FaceKey face) => switch (face) {
         FaceKey.scanning => 'Scanning',
         FaceKey.connecting => 'Connecting',
-        FaceKey.connectedNew => 'Fresh connect (first 5 s)',
-        FaceKey.connected => 'Connected, settled',
-        FaceKey.backoff => 'Backoff / fault',
+        FaceKey.backoff => 'Backoff / retry',
+        FaceKey.connectedNew || FaceKey.connected => 'Connected',
       };
 
-  Widget _colorRow(String label, Rgb color, void Function(Rgb) onChanged,
-          {ScreenId? previewId}) =>
+  Widget _colorRow(String label, Rgb color, void Function(Rgb) onChanged) =>
       ListTile(
         title: Text(label),
-        trailing: _swatchButton(color, onChanged, previewId: previewId),
+        trailing: _swatchButton(color, onChanged),
       );
 
-  Widget _swatchButton(Rgb color, void Function(Rgb) onChanged,
-          {ScreenId? previewId}) =>
-      InkWell(
-        onTap: () => _pickColor(color, onChanged, previewId: previewId),
+  Widget _swatchButton(Rgb color, void Function(Rgb) onChanged) => InkWell(
+        onTap: () => _pickColor(color, onChanged),
         child: Container(
           width: 30,
           height: 30,
@@ -381,29 +363,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       );
 
-  /// While the wheel is open the panel itself tries the color on: each
-  /// change previews [previewId]'s current art in the candidate color
-  /// (volatile — the firmware expires it on its own), and closing the
-  /// dialog always clears the preview, chosen or not.
-  void _previewColor(ScreenId id, Color candidate) {
-    _previewDebounce?.cancel();
-    _previewDebounce = Timer(const Duration(milliseconds: 200), () {
-      final session = ref.read(sessionProvider);
-      final art = session.panel?.screens[id];
-      final client = session.client;
-      if (art == null || client == null) return;
-      _previewSent = true;
-      client.previewScreen(
-          id,
-          art.withColor(Rgb((candidate.r * 255).round(),
-              (candidate.g * 255).round(), (candidate.b * 255).round())));
-    });
-  }
-
-  Future<void> _pickColor(Rgb current, void Function(Rgb) onChanged,
-      {ScreenId? previewId}) async {
+  Future<void> _pickColor(Rgb current, void Function(Rgb) onChanged) async {
     var chosen = Color.fromARGB(255, current.r, current.g, current.b);
-    _previewSent = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -411,10 +372,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         content: SingleChildScrollView(
           child: ColorPicker(
             color: chosen,
-            onColorChanged: (c) {
-              chosen = c;
-              if (previewId != null) _previewColor(previewId, c);
-            },
+            onColorChanged: (c) => chosen = c,
             pickersEnabled: const {
               ColorPickerType.wheel: true,
               ColorPickerType.primary: false,
@@ -433,11 +391,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ],
       ),
     );
-    _previewDebounce?.cancel();
-    if (_previewSent) {
-      _previewSent = false;
-      ref.read(sessionProvider).client?.previewClear();
-    }
     if (ok == true) {
       onChanged(Rgb((chosen.r * 255).round(), (chosen.g * 255).round(),
           (chosen.b * 255).round()));

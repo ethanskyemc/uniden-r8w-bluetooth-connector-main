@@ -147,4 +147,61 @@ void main() {
     await client.dispose();
     await transport.dispose();
   });
+
+  test('offline download retries 429 and resumes saved tiles', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final dir = await Directory.systemTemp.createTemp('r8w-osm-retry');
+    addTearDown(() => dir.delete(recursive: true));
+
+    const overpass = '''
+    {"elements":[{"type":"way","tags":{"maxspeed":"65 mph","name":"I-10"},
+      "geometry":[{"lat":34.05,"lon":-118.41},{"lat":34.05,"lon":-118.39}]}]}
+    ''';
+    var hits = 0;
+    final store = OsmOfflineStore(
+      dir,
+      pauseBetweenTiles: Duration.zero,
+      get: (_) async {
+        hits++;
+        if (hits < 3) {
+          throw const HttpException('Overpass HTTP 429');
+        }
+        return overpass;
+      },
+    );
+    const region = OsmRegion('Test', 34.00, -118.50, 34.10, -118.30);
+    await store.downloadRegion(region);
+    expect(hits, 3);
+    expect(store.hasMap, isTrue);
+
+    var extraHits = 0;
+    final resume = OsmOfflineStore(
+      dir,
+      pauseBetweenTiles: Duration.zero,
+      get: (_) async {
+        extraHits++;
+        throw const HttpException('Overpass HTTP 503');
+      },
+    );
+    await resume.downloadRegion(region);
+    expect(extraHits, 0);
+    expect(resume.wayCount, greaterThan(0));
+    expect(await resume.lookup(const GeoFix(34.05, -118.40)), isNotNull);
+  });
+
+  test('Overpass remarks and 429s are retryable', () {
+    expect(
+        overpassRemarkFailed(
+            '{"remark":"runtime error: Query timed out in step 1"}'),
+        isTrue);
+    expect(overpassRemarkFailed('{"elements":[]}'), isFalse);
+    expect(overpassErrorRetryable(const HttpException('Overpass HTTP 429')),
+        isTrue);
+    expect(overpassShouldSplit(const HttpException('Overpass HTTP 429')),
+        isFalse);
+    expect(overpassShouldSplit(HttpException('Overpass query timed out')),
+        isTrue);
+    expect(friendlyOverpassError(const HttpException('Overpass HTTP 429')),
+        contains('HTTP 429'));
+  });
 }
